@@ -158,6 +158,13 @@ func httpReject(what string, resp *req.Response) error {
 }
 
 func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
+	// Asked right after connecting, before a single byte is sent.
+	if payload.Print {
+		if err = hc.refuseWhilePrinting(); err != nil {
+			return err
+		}
+	}
+
 	log.Printf("Uploading via HTTP protocol")
 	finished := make(chan empty, 1)
 	defer func() {
@@ -192,6 +199,7 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 	// the original; using the original size (as before) produced a Content-Length
 	// mismatch that left larger uploads incomplete on the printer (it kept the old
 	// job active). Container RAM is ample and typical gcode is tens of MB.
+	TheUpload.Phase(phasePreparing)
 	content, cerr := payload.GetContent(NoFix)
 	if cerr != nil {
 		log.SetOutput(LogOut)
@@ -207,20 +215,24 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		ParamName: "file",
 		FileName:  payload.Name,
 		GetFileContent: func() (io.ReadCloser, error) {
-			return io.NopCloser(bytes.NewReader(content)), nil
+			// Plain io.Reader on purpose: bytes.Reader's WriteTo would hand the
+			// whole file over in one write, and the upload callback would fire
+			// only once, at 100%.
+			return io.NopCloser(struct{ io.Reader }{bytes.NewReader(content)}), nil
 		},
 		FileSize: int64(len(content)),
 	}
 	r := hc.request(0)
 	r.SetFileUpload(file)
 	r.SetUploadCallbackWithInterval(func(info req.UploadInfo) {
+		TheUpload.Sending(info.UploadedSize, info.FileSize)
 		if info.FileSize > 0 {
 			perc := float64(info.UploadedSize) / float64(info.FileSize) * 100.0
 			log.Printf("  - HTTP sending %.1f%%", perc)
 		} else {
 			log.Printf("  - HTTP sending %s...", humanReadableSize(info.UploadedSize))
 		}
-	}, 35*time.Millisecond)
+	}, time.Second)
 
 	// Luban behavior: when printing, send the file via /prepare_print with type=3DP
 	// (this loads it as the active print job, including the heating sequence), then
@@ -241,6 +253,7 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		payload.Uploaded = true
 		log.SetOutput(LogOut)
 		log.Printf("Print job prepared")
+		TheUpload.Phase(phaseStarting)
 		err = hc.StartPrint()
 		log.SetOutput(w)
 		if err == nil {
@@ -258,6 +271,40 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		}
 	}
 	return
+}
+
+// refuseWhilePrinting returns errPrinting while a job is running or paused on the
+// printer. A status that cannot be read also stops the upload: better a print that
+// has to be clicked again than one sent on top of a running job.
+func (hc *HTTPConnector) refuseWhilePrinting() error {
+	last := ""
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		result := struct {
+			Status   string `json:"status"`
+			FileName string `json:"fileName"`
+		}{}
+		resp, err := hc.request(8).SetResult(&result).Get(hc.URL("/status"))
+		if err != nil {
+			last = err.Error()
+			continue
+		}
+		if resp.StatusCode != 200 {
+			last = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			continue
+		}
+		switch strings.ToUpper(result.Status) {
+		case "":
+			last = "no status in the answer"
+			continue
+		case "RUNNING", "PAUSED":
+			return fmt.Errorf("%w (%s, %s)", errPrinting, result.FileName, strings.ToLower(result.Status))
+		}
+		return nil
+	}
+	return fmt.Errorf("could not check whether the printer is printing: %s", last)
 }
 
 // verifyLoaded confirms the printer actually loaded/started the just-uploaded

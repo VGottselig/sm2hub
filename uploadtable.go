@@ -227,9 +227,13 @@ func reprintHTML(r UploadRow) string {
 	if r.Stored {
 		label, title = "Print", "send this file to the printer, start it and book this row"
 	}
+	disabled := ""
+	if TheUpload.Running() {
+		disabled, title = " disabled", errUploadBusy.Error()
+	}
 	return `<form method="POST" action="/row/print">` +
 		`<input type="hidden" name="id" value="` + html.EscapeString(r.ID) + `">` +
-		`<button type="submit" title="` + title + `">` + label + `</button>` +
+		`<button type="submit" title="` + title + `"` + disabled + `>` + label + `</button>` +
 		`</form>`
 }
 
