@@ -20,6 +20,9 @@ var (
 	// errPrinterUnavailable means nothing was even attempted: no handler could
 	// reach the printer. The cache names that case "Printer offline".
 	errPrinterUnavailable = errors.New("printer is not available")
+	// errPrinting means the printer is in the middle of a job. A new one is not
+	// sent, whoever asks for it.
+	errPrinting = errors.New("the printer is still printing")
 )
 
 // OnPrinterUpdate, if set, is called after a successful connect so the caller
@@ -133,6 +136,12 @@ func (c *connector) RegisterHandler(h Handler) {
 
 // Upload to upload a file to a printer
 func (c *connector) Upload(printer *Printer, payload *Payload, start bool) error {
+	// One upload at a time, from whichever source (Orca, GUI, "Print").
+	if !TheUpload.Begin(payload.Name) {
+		return errUploadBusy
+	}
+	defer TheUpload.End()
+
 	// Iterate through all handlers
 	for _, h := range c.handlers {
 		// Check if handler can ping the printer

@@ -25,7 +25,8 @@ const (
 // pollScript keeps the log and the upload table current without a manual reload.
 // The table swap is skipped while the focus sits inside it, a row menu is open or
 // a spool picker is showing -- otherwise the poll would overwrite what the user
-// is in the middle of.
+// is in the middle of. Printing closes the menu, drops the focus and locks every
+// Print button, so a second click has nothing to hit and the poll keeps running.
 const pollScript = `
 function sm2act(inp){var v=parseInt(inp.value||'0',10);if(isNaN(v))v=0;var g=parseInt(inp.dataset.g||'0',10);if(isNaN(g))g=0;
 var a=(v===0)?'book':(v===g?'cancel':'set');
@@ -47,6 +48,9 @@ if(t.matches('[data-chg]')){var tr=t.closest('tr'),f=tr&&tr.querySelector('form.
 sm2close(null);f.hidden=false;tr.querySelector('.fl').hidden=true;f.querySelector('select').focus()}
 if(t.matches('[data-chg-back]')){var f2=t.closest('form.chg'),tr2=t.closest('tr');f2.reset();f2.hidden=true;tr2.querySelector('.fl').hidden=false}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')sm2close(null)});
+document.addEventListener('submit',function(e){var f=e.target;if(f.getAttribute('action')!=='/row/print')return;
+setTimeout(function(){sm2close(null);if(document.activeElement)document.activeElement.blur();document.querySelectorAll('form[action="/row/print"] button').forEach(function(b){b.disabled=true})},0)});
+setInterval(function(){sm2swap('/progress','#progress',false)},2000);
 setInterval(function(){sm2swap('/log','.log',false)},3000);
 setInterval(function(){sm2swap('/uploads','#uploads',true,sm2acts)},5000);
 setInterval(function(){sm2swap('/stock','#stock',false)},15000);
@@ -72,6 +76,12 @@ h2 .hint{text-transform:none;letter-spacing:0;font-weight:400;color:#6b7280}
 .log{background:#141416;border-radius:8px;padding:12px 14px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;overflow:auto;max-height:60vh}
 .log span{display:block;white-space:pre-wrap;word-break:break-word}
 .log-err{color:#f87171}.log-ok{color:#4ade80}.log-info{color:#c3c7cf}
+.prog{background:#232327;border:1px solid #383840;border-radius:8px;padding:10px 14px;margin:14px 0}
+.prog-t{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:13px;margin-bottom:7px;font-variant-numeric:tabular-nums}
+.prog-t span:first-child{word-break:break-all}.prog-t span:last-child{color:#9ca3af}
+.bar{height:8px;background:#141416;border-radius:999px;overflow:hidden}
+.bar i{display:block;height:100%;background:#3b82f6;border-radius:999px}
+.bar.busy{background:repeating-linear-gradient(45deg,#1e3a5f 0 10px,#26262a 10px 20px)}
 #uploads{overflow-x:auto}
 .tbl{border-collapse:collapse;width:100%;font-size:13px}
 .tbl th{text-align:left;font-weight:500;color:#9ca3af;border-bottom:1px solid #383840;padding:6px 8px;white-space:nowrap}
@@ -98,6 +108,7 @@ h2 .hint{text-transform:none;letter-spacing:0;font-weight:400;color:#6b7280}
 .tbl .act form+form{margin-left:6px}
 .tbl .act button{background:#374151;color:#e5e7eb;border:0;border-radius:5px;padding:4px 9px;font-size:12px;cursor:pointer;margin:0}
 .tbl .act button:hover{background:#4b5563}
+.tbl .act button:disabled{opacity:.45;cursor:not-allowed}
 .tbl .act button.danger:hover{background:#991b1b}
 .tbl details.more{display:inline-block;position:relative;vertical-align:middle;margin-left:6px}
 .tbl details.more summary{list-style:none;cursor:pointer;background:#374151;color:#e5e7eb;border-radius:5px;padding:2px 9px;font-size:14px;line-height:20px;user-select:none}
@@ -222,6 +233,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			`<div class="meta">printer <b>` + html.EscapeString(printer.ID) + `</b> @ ` +
 			html.EscapeString(printer.IP) + ` · ` + protocol + `</div>` +
 			banner +
+			`<div id="progress">` + TheUpload.HTML() + `</div>` +
 			`<h2>Uploads <span class="hint">` + uploadsHint() + `</span></h2>` +
 			`<div id="uploads">` + uploadsHTML() + `</div>` +
 			`<h2>Filament <span class="hint">(remaining, emptiest first)</span></h2>` +
@@ -262,6 +274,13 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		writeResponse(w, http.StatusOK, uploadsHTML())
+	})
+
+	// /progress returns the bar of the running upload, empty when there is none.
+	mux.HandleFunc("/progress", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		writeResponse(w, http.StatusOK, TheUpload.HTML())
 	})
 
 	// /stock returns just the filament chips, same live-refresh pattern as /log
@@ -377,6 +396,13 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			http.Redirect(w, r, "/?err="+url.QueryEscape("no copy of "+row.File+" was kept"), http.StatusSeeOther)
 			return
 		}
+		// Checked before the file is even opened; Connector.Upload holds the lock
+		// and has the last word on two requests arriving at the same moment.
+		if TheUpload.Running() {
+			log.Printf("Print of '%s' rejected: %s", row.File, errUploadBusy)
+			http.Redirect(w, r, "/?err="+url.QueryEscape(errUploadBusy.Error()), http.StatusSeeOther)
+			return
+		}
 		entry, ok := CacheGet(row.FileID)
 		if !ok {
 			http.Redirect(w, r, "/?err="+url.QueryEscape("the copy of "+row.File+" is gone"), http.StatusSeeOther)
@@ -402,6 +428,12 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		log.Printf("Printing '%s' again from the cache [%s]", entry.File, humanReadableSize(info.Size()))
 		payload := NewPayload(f, entry.File, info.Size())
 		err = Connector.Upload(printer, payload, true)
+		if errors.Is(err, errUploadBusy) || errors.Is(err, errPrinting) {
+			// Nothing was sent: the row stays as it is and can be printed later.
+			log.Printf("Print of '%s' rejected: %s", row.File, err)
+			http.Redirect(w, r, "/?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+			return
+		}
 		if payload.Uploaded {
 			if row.Stored {
 				// First print of a stored upload: its own rows get the booking,
@@ -642,6 +674,12 @@ func shouldStore(err error, payload *Payload) bool {
 func uploadFailure(err error) string {
 	if errors.Is(err, errPrinterUnavailable) {
 		return "Printer offline"
+	}
+	if errors.Is(err, errUploadBusy) {
+		return "Not sent: another upload was still running"
+	}
+	if errors.Is(err, errPrinting) {
+		return "Not sent: " + err.Error()
 	}
 	return fmt.Sprintf("Upload failed (%s)", err.Error())
 }
