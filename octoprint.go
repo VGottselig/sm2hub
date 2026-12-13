@@ -48,11 +48,19 @@ if(t.matches('[data-chg]')){var tr=t.closest('tr'),f=tr&&tr.querySelector('form.
 sm2close(null);f.hidden=false;tr.querySelector('.fl').hidden=true;f.querySelector('select').focus()}
 if(t.matches('[data-chg-back]')){var f2=t.closest('form.chg'),tr2=t.closest('tr');f2.reset();f2.hidden=true;tr2.querySelector('.fl').hidden=false}});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')sm2close(null)});
-document.addEventListener('submit',function(e){var f=e.target;if(f.getAttribute('action')!=='/row/print')return;
-setTimeout(function(){sm2close(null);if(document.activeElement)document.activeElement.blur();document.querySelectorAll('form[action="/row/print"] button').forEach(function(b){b.disabled=true})},0)});
+document.addEventListener('submit',function(e){var a=e.target.getAttribute('action');if(a!=='/row/print'&&a!=='/row/upload')return;
+setTimeout(function(){sm2close(null);if(document.activeElement)document.activeElement.blur();document.querySelectorAll('form[action="/row/print"] button,form[action="/row/upload"] button').forEach(function(b){b.disabled=true})},0)});
+function sm2tab(k){var t=document.querySelector('#uploads .tabs');if(!t)return;
+if(!k||!t.querySelector('[data-tab="'+k+'"]'))k=t.dataset.default;
+t.querySelectorAll('[data-tab]').forEach(function(b){b.classList.toggle('on',b.dataset.tab===k)});
+document.querySelectorAll('#uploads [data-pane]').forEach(function(p){p.hidden=p.dataset.pane!==k})}
+function sm2tabNow(){var k=null;try{k=localStorage.getItem('sm2tab')}catch(e){}return k}
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-tab]');if(!b)return;
+try{localStorage.setItem('sm2tab',b.dataset.tab)}catch(x){}sm2tab(b.dataset.tab)});
+(function(){var k=new URLSearchParams(location.search).get('tab');if(k){try{localStorage.setItem('sm2tab',k)}catch(e){}}sm2tab(k||sm2tabNow())})();
 setInterval(function(){sm2swap('/progress','#progress',false)},2000);
 setInterval(function(){sm2swap('/log','.log',false)},3000);
-setInterval(function(){sm2swap('/uploads','#uploads',true,sm2acts)},5000);
+setInterval(function(){sm2swap('/uploads','#uploads',true,function(){sm2tab(sm2tabNow());sm2acts()})},5000);
 setInterval(function(){sm2swap('/stock','#stock',false)},15000);
 sm2acts();
 `
@@ -127,6 +135,11 @@ h2 .hint{text-transform:none;letter-spacing:0;font-weight:400;color:#6b7280}
 .tbl form.chg button{background:#374151;color:#e5e7eb;border:0;border-radius:5px;padding:4px 9px;font-size:12px;cursor:pointer}
 .tbl form.chg button[type=submit]{background:#3b82f6;color:#fff}
 .empty{color:#6b7280;font-size:13px;margin:0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid #383840;margin-bottom:8px}
+.tab{background:transparent;color:#9ca3af;border:0;border-bottom:2px solid transparent;padding:6px 14px;font-size:13px;cursor:pointer;margin-bottom:-1px}
+.tab:hover{color:#e5e7eb}.tab.on{color:#e5e7eb;border-bottom-color:#3b82f6}
+.tab .cnt{display:inline-block;background:#2a2a30;color:#9ca3af;border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+.upload label input[type=radio]{margin:0}
 `
 
 var (
@@ -241,8 +254,10 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			`<h2>Manual upload</h2>` +
 			`<form class="upload" method="POST" action="/api/files/local" enctype="multipart/form-data">` +
 			`<input type="hidden" name="gui" value="1">` +
-			`<input type="file" name="file" accept=".gcode,.gco,.g,.nc" required>` +
-			`<label title="unchecked: kept on sm2uploader only, print it later from the table"><input type="checkbox" name="print" value="true"> Start print immediately</label>` +
+			`<input type="file" name="file" accept=".gcode,.gco,.g,.nc,.cnc" required>` +
+			`<label title="kept on sm2uploader only, send or start it later from the table"><input type="radio" name="mode" value="store" checked> Only sm2</label>` +
+			`<label title="sent to the printer without starting it; start it later at the printer or with Print in the table"><input type="radio" name="mode" value="upload"> Upload to printer</label>` +
+			`<label title="sent to the printer and started right away (3D print, laser or CNC is read from the file)"><input type="radio" name="mode" value="print"> Upload and start</label>` +
 			`<button type="submit">Upload</button>` +
 			`</form>` +
 			`<h2>Status</h2><pre class="stats">` + html.EscapeString(_stats.StatsText()) + `</pre>` +
@@ -420,15 +435,16 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			return
 		}
 
-		gcodeUse, perr := ParseGcodeUse(f)
+		gcodeUse, perr := ParseUpload(f, entry.File)
 		if perr != nil {
 			log.Printf("Warning: could not read the consumption block of '%s': %s", entry.File, perr)
 		}
 
 		log.Printf("Printing '%s' again from the cache [%s]", entry.File, humanReadableSize(info.Size()))
 		payload := NewPayload(f, entry.File, info.Size())
+		payload.Kind = gcodeUse.Kind
 		err = Connector.Upload(printer, payload, true)
-		if errors.Is(err, errUploadBusy) || errors.Is(err, errPrinting) {
+		if errors.Is(err, errUploadBusy) || errors.Is(err, errPrinting) || errors.Is(err, errWrongHead) {
 			// Nothing was sent: the row stays as it is and can be printed later.
 			log.Printf("Print of '%s' rejected: %s", row.File, err)
 			http.Redirect(w, r, "/?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
@@ -458,6 +474,55 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		http.Redirect(w, r, "/?ok="+url.QueryEscape(verb+entry.File), http.StatusSeeOther)
 	})
 
+	// /row/upload sends the cached file of a row to the printer without starting
+	// it. Nothing is booked and no row is added; a stored row is marked as being
+	// on the printer, "Print" still starts and books it.
+	mux.HandleFunc("/row/upload", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			methodNotAllowedResponse(w, r.Method)
+			return
+		}
+		row, ok := TheLedger.Get(r.FormValue("id"))
+		if !ok || row.FileID == "" {
+			http.Redirect(w, r, "/?err="+url.QueryEscape("no file kept for this row"), http.StatusSeeOther)
+			return
+		}
+		if TheUpload.Running() {
+			http.Redirect(w, r, "/?err="+url.QueryEscape(errUploadBusy.Error()), http.StatusSeeOther)
+			return
+		}
+		entry, ok := CacheGet(row.FileID)
+		if !ok {
+			http.Redirect(w, r, "/?err="+url.QueryEscape("the copy of "+row.File+" is gone"), http.StatusSeeOther)
+			return
+		}
+		f, err := CacheOpen(entry)
+		if err != nil {
+			http.Redirect(w, r, "/?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			http.Redirect(w, r, "/?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+			return
+		}
+		use, _ := ParseUpload(f, entry.File)
+		log.Printf("Uploading '%s' to the printer from the cache, no start [%s]", entry.File, humanReadableSize(info.Size()))
+		payload := NewPayload(f, entry.File, info.Size())
+		payload.Kind = use.Kind
+		err = Connector.Upload(printer, payload, false)
+		if err != nil {
+			_stats.addFailure(entry.File, info.Size())
+			http.Redirect(w, r, "/?err="+url.QueryEscape(uploadFailure(err)), http.StatusSeeOther)
+			return
+		}
+		_stats.addSuccess(entry.File, info.Size())
+		MarkOnPrinter(row.UploadID)
+		log.Printf("Uploaded to the printer, not started: %s", entry.File)
+		http.Redirect(w, r, "/?ok="+url.QueryEscape("Uploaded to the printer, not started: "+entry.File), http.StatusSeeOther)
+	})
+
 	mux.HandleFunc("/api/files/local", func(w http.ResponseWriter, r *http.Request) {
 		// Check if request is a POST request
 		if r.Method != http.MethodPost {
@@ -484,7 +549,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		// uploader below still sees the whole file. A file without a consumption
 		// block (Luban, .nc, laser/CNC) yields HasBlock=false and gets a row
 		// without a booking.
-		gcodeUse, perr := ParseGcodeUse(file)
+		gcodeUse, perr := ParseUpload(file, fd.Filename)
 		if perr != nil {
 			log.Printf("Warning: could not read the consumption block of '%s': %s", fd.Filename, perr)
 		}
@@ -498,6 +563,10 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 
 		// Send the stream to the printer
 		payload := NewPayload(file, fd.Filename, fd.Size)
+		payload.Kind = gcodeUse.Kind
+		if payload.Kind != Kind3DP {
+			log.Printf("'%s' is a %s job", payload.Name, kindLabel(payload.Kind))
+		}
 
 		// Moonraker/Klipper devices don't need G-Code fix
 		moonrakerNoFix := printer.Moonraker
@@ -533,17 +602,22 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 				payload.Name, payload.ShouldBeFix(), effectiveNoFix)
 		}
 
-		startRequested := StartAfterUpload || r.FormValue("print") == "true"
+		mode := r.FormValue("mode")
+		startRequested := StartAfterUpload || r.FormValue("print") == "true" || mode == "print"
 		if startRequested {
-			log.Printf("Print start requested (print=%q)", r.FormValue("print"))
+			log.Printf("Print start requested (print=%q, mode=%q)", r.FormValue("print"), mode)
 		}
+		// "Upload to printer" (GUI only): sent, not started.
+		sendOnly := !startRequested && mode == "upload"
 		gui := r.FormValue("gui") == "1"
+		// After a GUI upload the table opens on the tab of the file's kind.
+		tab := "&tab=" + url.QueryEscape(payload.JobKind())
 
 		// Orca "Upload" (no start) does not go to the printer at all: the file is
 		// kept on sm2uploader and gets open rows at 0 g, printed later from the
 		// table. A plain upload to the printer is useless anyway -- the Snapmaker
 		// does not keep files sent over WiFi.
-		if !startRequested {
+		if !startRequested && !sendOnly {
 			fileID := keepPrintedFile(file, payload.Name)
 			if fileID == "" {
 				msg := "could not store '" + payload.Name + "' on sm2uploader (cache disabled or not writable)"
@@ -561,7 +635,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			log.Printf("Stored on sm2uploader only, NOT sent to the printer: %s [%s] -- print it from the uploads table",
 				fd.Filename, humanReadableSize(fd.Size))
 			if gui {
-				http.Redirect(w, r, "/?ok="+url.QueryEscape("Stored (not sent to the printer): "+fd.Filename), http.StatusSeeOther)
+				http.Redirect(w, r, "/?ok="+url.QueryEscape("Stored (not sent to the printer): "+fd.Filename)+tab, http.StatusSeeOther)
 				return
 			}
 			writeResponse(w, http.StatusOK, `{"done": true}`)
@@ -578,7 +652,11 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			// upload for as long as the row is visible, so the copy lives exactly
 			// that long (retention.go) -- and makes "Print again" possible.
 			fileID := keepPrintedFile(file, payload.Name)
-			RecordUpload(gcodeUse, payload.Name, payload.Size, payload.Started, fileID)
+			if sendOnly && fileID != "" {
+				RecordOnPrinter(gcodeUse, payload.Name, payload.Size, fileID)
+			} else {
+				RecordUpload(gcodeUse, payload.Name, payload.Size, payload.Started, fileID)
+			}
 		}
 
 		// An Upload+Start that never got the file onto the printer ends up exactly
@@ -600,7 +678,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 					reason, fd.Filename, humanReadableSize(fd.Size))
 				log.Print(msg)
 				if gui {
-					http.Redirect(w, r, "/?warn="+url.QueryEscape(msg), http.StatusSeeOther)
+					http.Redirect(w, r, "/?warn="+url.QueryEscape(msg)+tab, http.StatusSeeOther)
 					return
 				}
 				writeResponse(w, http.StatusOK, `{"done": true, "stored": true}`)
@@ -623,7 +701,11 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		log.Printf("Upload finished: %s [%s]", fd.Filename, payload.ReadableSize())
 
 		if gui {
-			http.Redirect(w, r, "/?ok="+url.QueryEscape("Uploaded: "+fd.Filename), http.StatusSeeOther)
+			msg := "Uploaded: " + fd.Filename
+			if sendOnly {
+				msg = "Uploaded to the printer, not started: " + fd.Filename
+			}
+			http.Redirect(w, r, "/?ok="+url.QueryEscape(msg)+tab, http.StatusSeeOther)
 			return
 		}
 		// Return success response
@@ -678,7 +760,7 @@ func uploadFailure(err error) string {
 	if errors.Is(err, errUploadBusy) {
 		return "Not sent: another upload was still running"
 	}
-	if errors.Is(err, errPrinting) {
+	if errors.Is(err, errPrinting) || errors.Is(err, errWrongHead) {
 		return "Not sent: " + err.Error()
 	}
 	return fmt.Sprintf("Upload failed (%s)", err.Error())

@@ -71,6 +71,16 @@ type UploadRow struct {
 	// NoFilament marks Luban/.nc/laser/CNC uploads: timestamp and file name
 	// only, no booking (no guessing from E moves).
 	NoFilament bool `yaml:"no_filament,omitempty"`
+
+	// Kind is the job kind (kind.go): 3DP, Laser or CNC; empty in rows of older
+	// versions, which were all 3D prints. It picks the tab of the table and the
+	// type sent to /prepare_print.
+	Kind string `yaml:"kind,omitempty"`
+
+	// OnPrinter marks a stored row whose file was also sent to the printer
+	// without starting it ("Upload to printer"). It stays Stored: "Print" still
+	// starts it and books this very row.
+	OnPrinter bool `yaml:"on_printer,omitempty"`
 }
 
 // ledgerDoc is the on-disk shape, kept separate from Ledger so the mutex and

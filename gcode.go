@@ -43,6 +43,28 @@ type GcodeUse struct {
 	PrintTime string // "3h 41m 38s"
 	TotalG    float64
 	HasBlock  bool
+	Kind      string // Kind3DP, KindLaser or KindCNC (see kind.go)
+}
+
+// ParseUpload reads everything the ledger needs from an uploaded file: the job
+// kind from its header and, for 3D prints, the consumption block from its tail.
+// Never nil; the error is only about the consumption block. Seeks back to the
+// start like ParseGcodeUse.
+func ParseUpload(rs io.ReadSeeker, name string) (*GcodeUse, error) {
+	head := ReadFileHeader(rs, name)
+	use, err := ParseGcodeUse(rs)
+	if use == nil {
+		use = &GcodeUse{}
+	}
+	use.Kind = head.Kind
+	if use.PrintTime == "" {
+		use.PrintTime = head.PrintTime
+	}
+	if use.Kind != Kind3DP {
+		// A laser or CNC job uses no filament, whatever its tail says.
+		use.HasBlock, use.Slots = false, nil
+	}
+	return use, err
 }
 
 // ParseGcodeUse reads the consumption block from the tail of rs and always

@@ -26,7 +26,23 @@ func uploadsHint() string {
 	if TheLedger.Len() == 0 {
 		return ""
 	}
-	return fmt.Sprintf("(newest %d only — everything older is deleted with its file)", uploadRowsRendered)
+	return fmt.Sprintf("(newest %d per tab only — everything older is deleted with its file)", uploadRowsRendered)
+}
+
+// recentByKind returns the rows each tab shows: the n newest of every job kind,
+// newest first. It is also the retention rule (retention.go).
+func recentByKind(n int) map[string][]UploadRow {
+	out := map[string][]UploadRow{}
+	if TheLedger == nil {
+		return out
+	}
+	for _, r := range TheLedger.Recent(TheLedger.Len()) {
+		k := rowKind(r)
+		if len(out[k]) < n {
+			out[k] = append(out[k], r)
+		}
+	}
+	return out
 }
 
 // uploadsHTML renders the upload table: one row per (upload x slot), newest
@@ -36,12 +52,73 @@ func uploadsHTML() string {
 	if TheLedger == nil {
 		return `<p class="empty">Ledger not initialised.</p>`
 	}
-	rows := TheLedger.Recent(uploadRowsRendered)
-	if len(rows) == 0 {
+	newest := TheLedger.Recent(1)
+	if len(newest) == 0 {
 		return `<p class="empty">No uploads recorded yet.</p>`
 	}
+	groups := recentByKind(uploadRowsRendered)
 
+	// One tab per job kind. The page script shows the remembered tab; without
+	// script (and on first visit) the kind of the newest upload is open.
+	def := rowKind(newest[0])
 	var b strings.Builder
+	b.WriteString(`<div class="tabs" data-default="` + def + `">`)
+	for _, k := range kinds {
+		on := ""
+		if k == def {
+			on = " on"
+		}
+		b.WriteString(`<button type="button" class="tab` + on + `" data-tab="` + k + `">` + kindLabel(k) +
+			` <span class="cnt">` + strconv.Itoa(len(groups[k])) + `</span></button>`)
+	}
+	b.WriteString(`</div>`)
+	for _, k := range kinds {
+		hidden := ""
+		if k != def {
+			hidden = " hidden"
+		}
+		b.WriteString(`<div class="pane" data-pane="` + k + `"` + hidden + `>`)
+		switch {
+		case len(groups[k]) == 0:
+			b.WriteString(`<p class="empty">No ` + strings.ToLower(kindLabel(k)) + ` jobs yet.</p>`)
+		case k == Kind3DP:
+			writePrintTable(&b, groups[k])
+		default:
+			writeJobTable(&b, groups[k])
+		}
+		b.WriteString(`</div>`)
+	}
+	return b.String()
+}
+
+// writeJobTable is the table of laser and CNC jobs: no filament, so time, file,
+// job time and the menu (start, upload to the printer, delete).
+func writeJobTable(b *strings.Builder, rows []UploadRow) {
+	b.WriteString(`<table class="tbl"><thead><tr>` +
+		`<th>Time</th><th>File</th><th class="num">Size</th><th>Job time</th><th>Action</th>` +
+		`</tr></thead><tbody>`)
+	for _, r := range rows {
+		b.WriteString(`<tr>`)
+		b.WriteString(`<td class="nw">` + html.EscapeString(r.Time.In(berlinLoc()).Format("02 Jan 15:04")) + `</td>`)
+		b.WriteString(`<td class="file" title="` + html.EscapeString(r.File) + `">` + storedTagHTML(r) + html.EscapeString(r.File) + `</td>`)
+		b.WriteString(`<td class="num nw">` + html.EscapeString(humanReadableSize(r.Size)) + `</td>`)
+		if r.PrintTime != "" {
+			b.WriteString(`<td class="nw">` + html.EscapeString(r.PrintTime) + `</td>`)
+		} else {
+			b.WriteString(`<td class="dim">—</td>`)
+		}
+		if menu := rowMenuHTML(r); menu != "" {
+			b.WriteString(`<td class="act">` + menu + `</td>`)
+		} else {
+			b.WriteString(`<td class="dim">—</td>`)
+		}
+		b.WriteString(`</tr>`)
+	}
+	b.WriteString(`</tbody></table>`)
+}
+
+// writePrintTable is the 3D print table with filament and booking.
+func writePrintTable(b *strings.Builder, rows []UploadRow) {
 	// No tool and no status column: the tool is implied by the filament name, and
 	// booked/open is read off the "gebucht g" column. Only a failed booking needs
 	// its own marker, which sits in that same column.
@@ -53,10 +130,9 @@ func uploadsHTML() string {
 	// Recent is newest first by ledger order, which is time order: new uploads
 	// are appended, migrated older rows are inserted at their time.
 	for _, r := range rows {
-		writeUploadRow(&b, r)
+		writeUploadRow(b, r)
 	}
 	b.WriteString(`</tbody></table>`)
-	return b.String()
 }
 
 func writeUploadRow(b *strings.Builder, r UploadRow) {
@@ -119,6 +195,9 @@ func rowMenuHTML(r UploadRow) string {
 	// to the printer a second time. That is a full new print: it books again, in a
 	// new row.
 	if btn := reprintHTML(r); btn != "" {
+		items = append(items, btn)
+	}
+	if btn := sendHTML(r); btn != "" {
 		items = append(items, btn)
 	}
 	if spoolChangeHTML(r) != "" {
@@ -227,6 +306,12 @@ func reprintHTML(r UploadRow) string {
 	if r.Stored {
 		label, title = "Print", "send this file to the printer, start it and book this row"
 	}
+	if rowKind(r) != Kind3DP {
+		label, title = "Upload and start again", "send this file to the printer again and start the job"
+		if r.Stored {
+			label, title = "Upload and start", "send this file to the printer and start the job"
+		}
+	}
 	disabled := ""
 	if TheUpload.Running() {
 		disabled, title = " disabled", errUploadBusy.Error()
@@ -234,6 +319,25 @@ func reprintHTML(r UploadRow) string {
 	return `<form method="POST" action="/row/print">` +
 		`<input type="hidden" name="id" value="` + html.EscapeString(r.ID) + `">` +
 		`<button type="submit" title="` + title + `"` + disabled + `>` + label + `</button>` +
+		`</form>`
+}
+
+// sendHTML is "Upload to printer": the cached file goes to the printer without
+// a start. Nothing is booked, no row is added.
+func sendHTML(r UploadRow) string {
+	if r.FileID == "" {
+		return ""
+	}
+	if _, ok := CacheGet(r.FileID); !ok {
+		return ""
+	}
+	title, disabled := "send this file to the printer without starting it", ""
+	if TheUpload.Running() {
+		disabled, title = " disabled", errUploadBusy.Error()
+	}
+	return `<form method="POST" action="/row/upload">` +
+		`<input type="hidden" name="id" value="` + html.EscapeString(r.ID) + `">` +
+		`<button type="submit" title="` + title + `"` + disabled + `>Upload to printer</button>` +
 		`</form>`
 }
 
@@ -247,6 +351,9 @@ func storedTagHTML(r UploadRow) string {
 	if r.UploadError != "" {
 		return `<span class="tag tag-err" title="NOT on the printer: ` + html.EscapeString(r.UploadError) +
 			` — use Print in the menu">&#9888; only sm2</span>`
+	}
+	if r.OnPrinter {
+		return `<span class="tag" title="sent to the printer, not started — Print / Upload and start in the menu starts it">on printer</span>`
 	}
 	return `<span class="tag" title="stored on sm2uploader only, not sent to the printer">only sm2</span>`
 }
