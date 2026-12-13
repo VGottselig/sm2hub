@@ -76,6 +76,8 @@ func main() {
 	flag.StringVar(&UploadsFile, "uploads", os.Getenv("UPLOADS_FILE"), "upload ledger file (default: uploads.yaml next to -knownhosts)")
 	flag.StringVar(&CacheDir, "cache", os.Getenv("CACHE_DIR"), "cache dir for the G-code copies behind the upload table: stored uploads and repeat prints (default: cache/ next to -knownhosts)")
 	flag.IntVar(&SpoolmanLowG, "lowg", parseIntEnv("SPOOLMAN_LOW_G", 100), "warn below this remaining spool weight in grams")
+	flag.StringVar(&MDNSName, "mdns", os.Getenv("MDNS_NAME"), "announce the OctoPrint server via mDNS (_octoprint._tcp) under this name, e.g. 'sm2uploader (Snapmaker A350)'; needs network_mode: host in Docker")
+	flag.StringVar(&MDNSInterfaces, "mdns-iface", os.Getenv("MDNS_INTERFACES"), "interfaces for the mDNS announcement, comma separated (default: all LAN interfaces)")
 	flag.BoolVar(&Debug, "debug", parseBoolEnv("DEBUG", false), "debug mode")
 
 	flag.Usage = flag_usage

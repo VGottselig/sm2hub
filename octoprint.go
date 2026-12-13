@@ -737,6 +737,13 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		},
 	}
 
+	// Programs that search for OctoPrint in the network find this server (announce.go).
+	if stop, err := announceOctoPrint(listener.Addr().String()); err != nil {
+		log.Printf("mDNS announcement not possible: %s", err)
+	} else {
+		defer stop()
+	}
+
 	log.Printf("Server started, now you can upload files to http://%s", listener.Addr().String())
 	// Start the server
 	return http.Serve(listener, handler)
