@@ -6,7 +6,7 @@ package main
 // row that is gone took its G-code copy with it.
 //
 // Concretely, ApplyRetention keeps:
-//   - the newest uploadRowsRendered ledger rows,
+//   - the newest uploadRowsRendered ledger rows of every job kind (one tab each),
 //   - their G-code copies (a row without its file could not print (again)).
 //
 // Everything else -- older ledger rows and every file nothing points at -- is
@@ -21,7 +21,10 @@ func ApplyRetention() {
 		return
 	}
 
-	rows := TheLedger.Recent(uploadRowsRendered)
+	var rows []UploadRow
+	for _, group := range recentByKind(uploadRowsRendered) {
+		rows = append(rows, group...)
+	}
 	keepRows := make(map[string]bool, len(rows))
 	keepFiles := make(map[string]bool, len(rows))
 	for _, r := range rows {
@@ -39,7 +42,7 @@ func ApplyRetention() {
 		return
 	}
 	if len(removed) > 0 {
-		log.Printf("Retention: %d row(s) left the table and were dropped (newest %d are kept)",
+		log.Printf("Retention: %d row(s) left the table and were dropped (newest %d per tab are kept)",
 			len(removed), uploadRowsRendered)
 	}
 	if n, bytes := CachePrune(keepFiles); n > 0 {

@@ -26,6 +26,9 @@ const (
 type HTTPConnector struct {
 	client  *req.Client
 	printer *Printer
+	// headType is the module the printer reported on /connect (Luban's numbers,
+	// see kindForHead); 0 when it did not say.
+	headType int
 }
 
 func (hc *HTTPConnector) Ping(p *Printer) bool {
@@ -41,8 +44,10 @@ func (hc *HTTPConnector) Ping(p *Printer) bool {
 
 func (hc *HTTPConnector) Connect() error {
 	result := struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		HeadType int    `json:"headType"`
 	}{}
+	hc.headType = 0
 
 	req := hc.request().
 		SetResult(&result).
@@ -65,6 +70,7 @@ func (hc *HTTPConnector) Connect() error {
 		return err
 	}
 	if resp.StatusCode == 200 {
+		hc.headType = result.HeadType
 		if hc.printer.Token != result.Token {
 			hc.printer.Token = result.Token
 		}
@@ -160,6 +166,9 @@ func httpReject(what string, resp *req.Response) error {
 func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 	// Asked right after connecting, before a single byte is sent.
 	if payload.Print {
+		if err = hc.checkHead(payload.JobKind()); err != nil {
+			return err
+		}
 		if err = hc.refuseWhilePrinting(); err != nil {
 			return err
 		}
@@ -211,9 +220,17 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		log.Printf("G-Code fixed")
 		log.SetOutput(w)
 	}
+	// The printer lists a laser or CNC job only under Luban's extension (.nc / .cnc) --
+	// with the laser mounted it ignores a .gcode file. The table keeps the original name.
+	sendName := jobFileName(payload.Name, payload.JobKind())
+	if sendName != payload.Name {
+		log.SetOutput(LogOut)
+		log.Printf("Sent to the printer as %s", sendName)
+		log.SetOutput(w)
+	}
 	file := req.FileUpload{
 		ParamName: "file",
-		FileName:  payload.Name,
+		FileName:  sendName,
 		GetFileContent: func() (io.ReadCloser, error) {
 			// Plain io.Reader on purpose: bytes.Reader's WriteTo would hand the
 			// whole file over in one write, and the upload callback would fire
@@ -234,11 +251,12 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		}
 	}, time.Second)
 
-	// Luban behavior: when printing, send the file via /prepare_print with type=3DP
+	// Luban behavior: when printing, send the file via /prepare_print with the job
+	// type (3DP, Laser or CNC)
 	// (this loads it as the active print job, including the heating sequence), then
 	// call /start_print with the token only. A plain upload just stores the file.
 	if payload.Print {
-		r.SetFormData(map[string]string{"type": "3DP"})
+		r.SetFormData(map[string]string{"type": payload.JobKind()})
 		resp, perr := r.Post(hc.URL("/prepare_print"))
 		if perr != nil {
 			err = perr
@@ -257,7 +275,7 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		err = hc.StartPrint()
 		log.SetOutput(w)
 		if err == nil {
-			err = hc.verifyLoaded(payload.Name)
+			err = hc.verifyLoaded(sendName)
 		}
 		if err == nil {
 			payload.Started = true
@@ -274,6 +292,18 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 }
 
 // refuseWhilePrinting returns errPrinting while a job is running or paused on the
+// checkHead refuses a start when the printer said which module is mounted and it
+// does not fit the job. Without that information nothing is checked -- the
+// printer has the last word then.
+func (hc *HTTPConnector) checkHead(kind string) error {
+	mounted := kindForHead(hc.headType)
+	if mounted == "" || mounted == kind {
+		return nil
+	}
+	return fmt.Errorf("%w: the file is a %s job, the printer has the %s module", errWrongHead,
+		kindLabel(kind), kindLabel(mounted))
+}
+
 // printer. A status that cannot be read also stops the upload: better a print that
 // has to be clicked again than one sent on top of a running job.
 func (hc *HTTPConnector) refuseWhilePrinting() error {

@@ -23,6 +23,9 @@ var (
 	// errPrinting means the printer is in the middle of a job. A new one is not
 	// sent, whoever asks for it.
 	errPrinting = errors.New("the printer is still printing")
+	// errWrongHead: the job does not fit the module on the printer (a laser file
+	// with the 3D print head mounted ...). Checked before anything is sent.
+	errWrongHead = errors.New("wrong module on the printer")
 )
 
 // OnPrinterUpdate, if set, is called after a successful connect so the caller
@@ -35,6 +38,7 @@ type Payload struct {
 	Size      int64
 	FixedFile string // path to the fixed (processed) file for streaming upload
 	Print     bool   // when true, upload via /prepare_print and start the job (Luban behavior)
+	Kind      string // job kind (kind.go), sent as type to /prepare_print; "" = 3DP
 
 	// Uploaded/Started report how far a (possibly failed) upload actually got.
 	// Upload() collapses everything into one error, but the consumption ledger
@@ -104,7 +108,16 @@ func (p *Payload) StreamContent(nofix bool) (io.ReadCloser, error) {
 }
 
 func (p *Payload) ShouldBeFix() bool {
-	return shouldBeFix(p.Name)
+	// SMFix is made for sliced 3D prints; laser and CNC files go out untouched.
+	return shouldBeFix(p.Name) && p.JobKind() == Kind3DP
+}
+
+// JobKind is the kind sent to /prepare_print.
+func (p *Payload) JobKind() string {
+	if p.Kind == "" {
+		return Kind3DP
+	}
+	return p.Kind
 }
 
 func NewPayload(file io.Reader, name string, size int64) *Payload {

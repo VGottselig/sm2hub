@@ -32,6 +32,33 @@ func RecordStored(use *GcodeUse, name string, size int64, fileID, uploadErr stri
 	recordRows(rows, false, fileID)
 }
 
+// RecordOnPrinter writes the rows of a file sent to the printer without a start
+// ("Upload to printer"): stored like an upload without start -- open, 0 g,
+// "Print" in the menu books these rows -- but marked as already on the printer.
+func RecordOnPrinter(use *GcodeUse, name string, size int64, fileID string) {
+	rows := buildRows(use, name, size, fileID, time.Now().In(berlinLoc()))
+	for _, r := range rows {
+		r.Stored, r.OnPrinter = true, true
+	}
+	recordRows(rows, false, fileID)
+}
+
+// MarkOnPrinter flags the rows of a stored upload as sent to the printer (no
+// start); rows that were printed already stay as they are.
+func MarkOnPrinter(uploadID string) {
+	if TheLedger == nil {
+		return
+	}
+	for _, r := range TheLedger.UploadRows(uploadID) {
+		if !r.Stored {
+			continue
+		}
+		if err := TheLedger.Update(r.ID, func(row *UploadRow) { row.OnPrinter, row.UploadError = true, "" }); err != nil {
+			log.Printf("Ledger: %s", err)
+		}
+	}
+}
+
 // RecordUpload writes the ledger rows for a finished upload and, when the print
 // was actually started, books the consumption right away.
 //
@@ -47,6 +74,10 @@ func RecordUpload(use *GcodeUse, name string, size int64, started bool, fileID s
 // per filament slot, all under one upload ID.
 func buildRows(use *GcodeUse, name string, size int64, fileID string, now time.Time) []*UploadRow {
 	uploadID := newUploadID(now)
+	kind := Kind3DP
+	if use != nil && use.Kind != "" {
+		kind = use.Kind
+	}
 
 	var rows []*UploadRow
 	if use == nil || !use.HasBlock || len(use.Slots) == 0 {
@@ -54,9 +85,12 @@ func buildRows(use *GcodeUse, name string, size int64, fileID string, now time.T
 		// Deliberately no computing from the E moves.
 		rows = append(rows, &UploadRow{
 			ID: uploadID + "-T-", UploadID: uploadID, Time: now, File: name, Size: size,
-			FileID: fileID,
-			Slot:   -1, Status: StatusOpen, NoFilament: true,
+			FileID: fileID, Kind: kind,
+			Slot: -1, Status: StatusOpen, NoFilament: true,
 		})
+		if use != nil {
+			rows[0].PrintTime = use.PrintTime
+		}
 	} else {
 		for _, slot := range use.Slots {
 			rows = append(rows, &UploadRow{
@@ -78,6 +112,7 @@ func buildRows(use *GcodeUse, name string, size int64, fileID string, now time.T
 				GcodeMM:   slot.GcodeMM,
 				PrintTime: use.PrintTime,
 				Status:    StatusOpen,
+				Kind:      kind,
 			})
 		}
 	}
@@ -148,7 +183,7 @@ func PrintedStored(uploadID string, started bool) {
 	}
 	rows := TheLedger.UploadRows(uploadID)
 	for _, r := range rows {
-		if err := TheLedger.Update(r.ID, func(row *UploadRow) { row.Stored, row.UploadError = false, "" }); err != nil {
+		if err := TheLedger.Update(r.ID, func(row *UploadRow) { row.Stored, row.UploadError, row.OnPrinter = false, "", false }); err != nil {
 			log.Printf("Ledger: %s", err)
 		}
 	}
