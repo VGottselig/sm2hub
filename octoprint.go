@@ -562,10 +562,17 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		}
 
 		// Send the stream to the printer
-		payload := NewPayload(file, fd.Filename, fd.Size)
+		// A laser or CNC job takes the name it goes to the printer under (.nc / .cnc)
+		// right here, so table, log and cache show what the printer shows.
+		name := jobFileName(fd.Filename, gcodeUse.Kind)
+		payload := NewPayload(file, name, fd.Size)
 		payload.Kind = gcodeUse.Kind
 		if payload.Kind != Kind3DP {
-			log.Printf("'%s' is a %s job", payload.Name, kindLabel(payload.Kind))
+			if name != fd.Filename {
+				log.Printf("'%s' is a %s job, kept as '%s'", fd.Filename, kindLabel(payload.Kind), name)
+			} else {
+				log.Printf("'%s' is a %s job", name, kindLabel(payload.Kind))
+			}
 		}
 
 		// Moonraker/Klipper devices don't need G-Code fix
@@ -633,9 +640,9 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			RecordStored(gcodeUse, payload.Name, fd.Size, fileID, "")
 			_stats.addSuccess(payload.Name, fd.Size)
 			log.Printf("Stored on sm2uploader only, NOT sent to the printer: %s [%s] -- print it from the uploads table",
-				fd.Filename, humanReadableSize(fd.Size))
+				payload.Name, humanReadableSize(fd.Size))
 			if gui {
-				http.Redirect(w, r, "/?ok="+url.QueryEscape("Stored (not sent to the printer): "+fd.Filename)+tab, http.StatusSeeOther)
+				http.Redirect(w, r, "/?ok="+url.QueryEscape("Stored (not sent to the printer): "+payload.Name)+tab, http.StatusSeeOther)
 				return
 			}
 			writeResponse(w, http.StatusOK, `{"done": true}`)
@@ -675,7 +682,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 				RecordStored(gcodeUse, payload.Name, fd.Size, fileID, reason)
 				_stats.addFailure(payload.Name, fd.Size)
 				msg := fmt.Sprintf("%s -- '%s' [%s] is stored on sm2uploader only, it is NOT on the printer. Print it from the uploads table.",
-					reason, fd.Filename, humanReadableSize(fd.Size))
+					reason, payload.Name, humanReadableSize(fd.Size))
 				log.Print(msg)
 				if gui {
 					http.Redirect(w, r, "/?warn="+url.QueryEscape(msg)+tab, http.StatusSeeOther)
@@ -698,12 +705,12 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 
 		_stats.addSuccess(payload.Name, payload.Size)
 
-		log.Printf("Upload finished: %s [%s]", fd.Filename, payload.ReadableSize())
+		log.Printf("Upload finished: %s [%s]", payload.Name, payload.ReadableSize())
 
 		if gui {
-			msg := "Uploaded: " + fd.Filename
+			msg := "Uploaded: " + payload.Name
 			if sendOnly {
-				msg = "Uploaded to the printer, not started: " + fd.Filename
+				msg = "Uploaded to the printer, not started: " + payload.Name
 			}
 			http.Redirect(w, r, "/?ok="+url.QueryEscape(msg)+tab, http.StatusSeeOther)
 			return
