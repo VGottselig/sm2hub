@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/imroc/req/v3"
 )
@@ -229,5 +231,55 @@ func TestLaserSentAsNC(t *testing.T) {
 	}
 	if len(f.names) != 1 || f.names[0] != "hirsch.nc" || p.Name != "hirsch.gcode" {
 		t.Errorf("sent %v, payload name %s", f.names, p.Name)
+	}
+}
+
+// A laser job uploaded as .gcode over the OctoPrint API is kept under the name the
+// printer shows (.nc): table, log and cache agree with the printer.
+func TestIntakeRenamesLaserJob(t *testing.T) {
+	withCacheDir(t)
+	l := withLedgerAndSpoolman(t, nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	go startOctoPrintServer(addr, &Printer{IP: "printer"})
+
+	post := func(name, content string) {
+		var body strings.Builder
+		mw := multipart.NewWriter(&body)
+		fw, _ := mw.CreateFormFile("file", name)
+		fw.Write([]byte(content))
+		mw.Close()
+		var resp *http.Response
+		for i := 0; i < 50; i++ { // wait for the server
+			if resp, err = http.Post("http://"+addr+"/api/files/local", mw.FormDataContentType(),
+				strings.NewReader(body.String())); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", name, resp.StatusCode)
+		}
+	}
+	post("Materialtest_Schneiden.gcode", lubanHeader("laser"))
+	post("platte.gcode", lubanHeader("cnc"))
+	post("cube.gcode", lubanHeader("3dp"))
+
+	got := map[string]bool{}
+	for _, r := range l.Recent(10) {
+		got[r.File] = r.Stored
+	}
+	for _, want := range []string{"Materialtest_Schneiden.nc", "platte.cnc", "cube.gcode"} {
+		if !got[want] {
+			t.Errorf("no stored row %s, rows %v", want, got)
+		}
 	}
 }

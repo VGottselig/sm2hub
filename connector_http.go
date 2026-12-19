@@ -221,7 +221,8 @@ func (hc *HTTPConnector) Upload(payload *Payload) (err error) {
 		log.SetOutput(w)
 	}
 	// The printer lists a laser or CNC job only under Luban's extension (.nc / .cnc) --
-	// with the laser mounted it ignores a .gcode file. The table keeps the original name.
+	// with the laser mounted it ignores a .gcode file. Uploads over the OctoPrint API are
+	// renamed on intake already; this covers the command line and old cache rows.
 	sendName := jobFileName(payload.Name, payload.JobKind())
 	if sendName != payload.Name {
 		log.SetOutput(LogOut)
