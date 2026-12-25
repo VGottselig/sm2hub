@@ -1,8 +1,10 @@
 package main
 
 import (
-	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"log"
 	"mime/multipart"
@@ -19,8 +21,7 @@ const (
 )
 
 type MoonrakerConnector struct {
-	httpClient *http.Client
-	printer    *Printer
+	printer *Printer
 }
 
 func (mc *MoonrakerConnector) Ping(p *Printer) bool {
@@ -71,18 +72,9 @@ func (mc *MoonrakerConnector) Upload(payload *Payload) error {
 		log.SetOutput(os.Stderr)
 		log.Printf("G-Code fix error(ignored): %s", err)
 		log.SetOutput(w)
-		fileContent, readErr := io.ReadAll(payload.File)
-		if readErr != nil {
-			return fmt.Errorf("moonraker read content failed: %w", readErr)
-		}
-		return uploadMoonraker(mc, payload.Name, fileContent)
+		return uploadMoonrakerURL(mc.URL("/server/files/upload"), payload.Name, payload.File)
 	}
 	defer rc.Close()
-
-	fileContent, err := io.ReadAll(rc)
-	if err != nil {
-		return fmt.Errorf("moonraker read content failed: %w", err)
-	}
 
 	if !NoFix && payload.ShouldBeFix() {
 		log.SetOutput(os.Stderr)
@@ -90,29 +82,59 @@ func (mc *MoonrakerConnector) Upload(payload *Payload) error {
 		log.SetOutput(w)
 	}
 
-	return uploadMoonraker(mc, payload.Name, fileContent)
+	return uploadMoonrakerURL(mc.URL("/server/files/upload"), payload.Name, rc)
 }
 
-// uploadMoonraker builds the full multipart/form-data body in memory so
-// Content-Length is set, avoiding chunked transfer encoding which causes
-// 502 from nginx. A progressReader provides real-time upload progress.
-func uploadMoonraker(mc *MoonrakerConnector, filename string, fileContent []byte) error {
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	mw.WriteField("root", "gcodes")
+// uploadMoonrakerURL is the testable core of uploadMoonraker: it spools the
+// multipart/form-data body to a temporary file instead of building it in
+// memory, so large G-code files never fully reside in RAM. Content-Length
+// is set from the spooled size, avoiding chunked transfer encoding which
+// causes 502 from nginx. A SHA256 checksum (computed while spooling) is
+// attached so the server can verify integrity server-side (422 on
+// mismatch). A progressReader provides real-time progress.
+func uploadMoonrakerURL(uploadURL, filename string, content io.Reader) error {
+	spool, err := os.CreateTemp(tempDir(), "sm2upload-*.multipart")
+	if err != nil {
+		return fmt.Errorf("moonraker create temp file failed: %w", err)
+	}
+	spoolPath := spool.Name()
+	defer func() {
+		spool.Close()
+		os.Remove(spoolPath)
+	}()
+
+	hasher := &hashingReader{r: content, h: sha256.New()}
+
+	mw := multipart.NewWriter(spool)
+	if err := mw.WriteField("root", "gcodes"); err != nil {
+		return fmt.Errorf("moonraker write field failed: %w", err)
+	}
 	fw, err := mw.CreateFormFile("file", filename)
 	if err != nil {
 		return fmt.Errorf("moonraker create form file failed: %w", err)
 	}
-	if _, err := fw.Write(fileContent); err != nil {
+	if _, err := io.Copy(fw, hasher); err != nil {
 		return fmt.Errorf("moonraker write file part failed: %w", err)
 	}
-	mw.Close()
+	if err := mw.WriteField("checksum", hex.EncodeToString(hasher.h.Sum(nil))); err != nil {
+		return fmt.Errorf("moonraker write checksum field failed: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return fmt.Errorf("moonraker finish multipart body failed: %w", err)
+	}
 
-	totalSize := int64(buf.Len())
+	fi, err := spool.Stat()
+	if err != nil {
+		return fmt.Errorf("moonraker stat temp file failed: %w", err)
+	}
+	totalSize := fi.Size()
+
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("moonraker rewind temp file failed: %w", err)
+	}
 
 	pr := &progressReader{
-		reader:     &buf,
+		reader:     spool,
 		total:      totalSize,
 		lastUpdate: time.Now(),
 		onProgress: func(uploaded int64) {
@@ -125,19 +147,15 @@ func uploadMoonraker(mc *MoonrakerConnector, filename string, fileContent []byte
 		},
 	}
 
-	req, err := http.NewRequest("POST", mc.URL("/server/files/upload"), pr)
+	req, err := http.NewRequest("POST", uploadURL, pr)
 	if err != nil {
 		return fmt.Errorf("moonraker create request failed: %w", err)
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.ContentLength = totalSize
 
-	client := mc.httpClient
-	if client == nil {
-		client = &http.Client{
-			Timeout: time.Second * time.Duration(MoonrakerTimeout),
-		}
-		mc.httpClient = client
+	client := &http.Client{
+		Timeout: time.Second * time.Duration(MoonrakerTimeout),
 	}
 
 	resp, err := client.Do(req)
@@ -155,6 +173,21 @@ func uploadMoonraker(mc *MoonrakerConnector, filename string, fileContent []byte
 
 func (mc *MoonrakerConnector) URL(path string) string {
 	return fmt.Sprintf("http://%s:%s%s", mc.printer.IP, MoonrakerPort, path)
+}
+
+// hashingReader computes a hash while the content streams through,
+// so the SHA256 checksum costs no extra pass over the data.
+type hashingReader struct {
+	r io.Reader
+	h hash.Hash
+}
+
+func (hr *hashingReader) Read(p []byte) (int, error) {
+	n, err := hr.r.Read(p)
+	if n > 0 {
+		hr.h.Write(p[:n])
+	}
+	return n, err
 }
 
 // progressReader wraps an io.Reader and reports progress at intervals.
@@ -178,8 +211,4 @@ func (pr *progressReader) Read(p []byte) (int, error) {
 
 func init() {
 	Connector.RegisterHandler(&MoonrakerConnector{})
-}
-
-func (mc *MoonrakerConnector) StartPrint() error {
-	return nil
 }

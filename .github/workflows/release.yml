@@ -95,6 +95,8 @@ jobs:
           go-version-file: go.mod
       - name: Build
         run: GITHUB_REF_NAME="${GITHUB_REF_NAME#v}" make all-zip
+      - name: Check the architectures
+        run: make verify
       - name: Release notes
         run: sh scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > dist/release-notes.md
       - name: GitHub release
