@@ -1,5 +1,5 @@
 DIST     := dist/
-NAME     := sm2uploader
+NAME     := sm2hub
 GIT_REF  := $(or $(GITHUB_REF_NAME),$(shell git rev-parse --short HEAD))
 VERSION  := -X 'main.Version=$(GIT_REF)'
 FLAGS    := -ldflags="-w -s $(VERSION)"

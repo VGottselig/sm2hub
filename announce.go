@@ -1,10 +1,11 @@
 package main
 
 // mDNS announcement as OctoPrint: programs that search the network for OctoPrint
-// (_octoprint._tcp, like OctoPrint's discovery plugin) find sm2uploader there.
+// (_octoprint._tcp, like OctoPrint's discovery plugin) find sm2hub there.
 // TXT: path=/, api version and uuid like OctoPrint, plus model=sm2uploader and
 // version, so a client can tell it apart (no API key needed). Home Assistant's
-// OctoPrint discovery needs the uuid.
+// OctoPrint discovery needs the uuid. The model keeps the former project name:
+// clients (PCB Mini Factory) recognize the service by it.
 //
 // Multicast has to reach the LAN: in Docker that means network_mode: host. The
 // announcement goes only to the LAN interfaces -- Docker bridges, veth pairs and
@@ -29,9 +30,9 @@ var (
 
 const mdnsService = "_octoprint._tcp"
 
-// mdnsHost is the host name in the SRV record (sm2uploader.local); its A records
+// mdnsHost is the host name in the SRV record (sm2hub.local); its A records
 // are the LAN addresses of this machine.
-const mdnsHost = "sm2uploader"
+const mdnsHost = "sm2hub"
 
 // skipIface: interfaces that are not the LAN.
 func skipIface(name string) bool {
@@ -96,7 +97,8 @@ func mdnsTXT() []string {
 }
 
 // mdnsUUID is a stable UUID (version 5 layout) derived from the instance name, so
-// the same instance keeps its uuid across restarts.
+// the same instance keeps its uuid across restarts. The seed keeps the former
+// project name, so the rename did not change any uuid.
 func mdnsUUID(name string) string {
 	h := sha1.Sum([]byte("sm2uploader/mdns/" + name))
 	h[6] = h[6]&0x0f | 0x50

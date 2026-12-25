@@ -434,7 +434,7 @@ func (s *Spoolman) ensureField() error {
 		}
 	}
 
-	body := map[string]any{"name": "sm2uploader Preset", "field_type": "text", "order": 0}
+	body := map[string]any{"name": "sm2hub Preset", "field_type": "text", "order": 0}
 	if err := s.do(s.hc, http.MethodPost, "/field/spool/"+presetField, body, nil); err != nil {
 		return err
 	}
@@ -570,7 +570,7 @@ func (s *Spoolman) createSpool(slot SlotUse) (*SmSpool, error) {
 }
 
 func autoComment() string {
-	return "created by sm2uploader " + Version
+	return "created by sm2hub " + Version
 }
 
 // Use books a delta onto a spool. Negative values work (spoolman's

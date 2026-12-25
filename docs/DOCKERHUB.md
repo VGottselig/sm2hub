@@ -1,13 +1,13 @@
-# sm2uploader
+# sm2hub
 
 Send G-code from any slicer to your Snapmaker over WiFi and **start the print right away** — no
-tapping on the touchscreen. sm2uploader poses as an OctoPrint server, so OrcaSlicer, PrusaSlicer,
+tapping on the touchscreen. sm2hub poses as an OctoPrint server, so OrcaSlicer, PrusaSlicer,
 SuperSlicer and Cura can use it as a printer. A small web GUI shows the log, your uploads and, with
 [Spoolman](https://github.com/Donkie/Spoolman), books the filament each print used.
 
 Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan · amd64, arm64, arm/v7 (Raspberry Pi)
 
-Source and full documentation: **[github.com/VGottselig/sm2uploader](https://github.com/VGottselig/sm2uploader)**
+Source and full documentation: **[github.com/VGottselig/sm2hub](https://github.com/VGottselig/sm2hub)**
 
 - **Print from the slicer:** upload and start with the same sequence as Snapmaker Luban, then a
   check that the printer really loaded the file.
@@ -23,15 +23,15 @@ Source and full documentation: **[github.com/VGottselig/sm2uploader](https://git
 
 ```yaml
 services:
-  sm2uploader:
-    image: gottselig/sm2uploader:latest
-    container_name: sm2uploader
+  sm2hub:
+    image: gottselig/sm2hub:latest
+    container_name: sm2hub
     restart: unless-stopped
     command: ["-host", "192.168.1.50"]       # your Snapmaker
     environment:
       TZ: Europe/Berlin
       # SPOOLMAN_URL: http://spoolman:8000   # optional: filament bookings
-      # MDNS_NAME: sm2uploader (A350)        # optional: be discovered (needs network_mode: host)
+      # MDNS_NAME: sm2hub (A350)        # optional: be discovered (needs network_mode: host)
     ports:
       - "8844:8844"                          # web GUI + OctoPrint API
     volumes:
@@ -51,13 +51,13 @@ Update with `docker compose pull && docker compose up -d`.
 ## Tags
 
 - `latest` – the latest release
-- `X.Y.Z` – a fixed version ([changelog](https://github.com/VGottselig/sm2uploader/blob/master/CHANGELOG.md))
+- `X.Y.Z` – a fixed version ([changelog](https://github.com/VGottselig/sm2hub/blob/master/CHANGELOG.md))
 
 ## Volume and options
 
 `/data` holds the printer token (`hosts.yaml`), the upload ledger (`uploads.yaml`) and the G-code
 copies behind the table. All options are flags (in `command:`) or environment variables, listed
-in the [README](https://github.com/VGottselig/sm2uploader#configuration).
+in the [README](https://github.com/VGottselig/sm2hub#configuration).
 
 MIT licensed, based on [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader). Not
 affiliated with Snapmaker.

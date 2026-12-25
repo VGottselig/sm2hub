@@ -30,7 +30,7 @@ import (
 var CacheDir string
 
 // Entry kinds. Every entry is "held" now: it belongs to a ledger row -- the copy
-// of a printed file, or a file that is on sm2uploader only (row.Stored) -- and is
+// of a printed file, or a file that is on sm2hub only (row.Stored) -- and is
 // kept so that row can print it (again). "pending" is what older versions wrote
 // for a failed upload; MigratePending turns those into stored rows at startup.
 const (

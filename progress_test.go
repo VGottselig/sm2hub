@@ -87,7 +87,7 @@ func TestOnlyOneUploadAtATime(t *testing.T) {
 func TestBusyUploadIsStored(t *testing.T) {
 	withCacheDir(t)
 	if !shouldStore(errUploadBusy, NewPayload(nil, "a.gcode", 3)) {
-		t.Error("a print rejected as busy should be kept on sm2uploader")
+		t.Error("a print rejected as busy should be kept on sm2hub")
 	}
 	if got := uploadFailure(errUploadBusy); !strings.Contains(got, "another upload") {
 		t.Errorf("reason = %q", got)

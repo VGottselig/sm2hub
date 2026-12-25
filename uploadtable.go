@@ -341,7 +341,7 @@ func sendHTML(r UploadRow) string {
 		`</form>`
 }
 
-// storedTagHTML flags a row whose file is on sm2uploader only -- an Orca "Upload"
+// storedTagHTML flags a row whose file is on sm2hub only -- an Orca "Upload"
 // without start, or an Upload+Start that never reached the printer. The latter
 // carries a warning sign with the reason as its tooltip.
 func storedTagHTML(r UploadRow) string {
@@ -355,7 +355,7 @@ func storedTagHTML(r UploadRow) string {
 	if r.OnPrinter {
 		return `<span class="tag" title="sent to the printer, not started — Print / Upload and start in the menu starts it">on printer</span>`
 	}
-	return `<span class="tag" title="stored on sm2uploader only, not sent to the printer">only sm2</span>`
+	return `<span class="tag" title="stored on sm2hub only, not sent to the printer">only sm2</span>`
 }
 
 // activeAct picks the single action to show for a booked amount, mirroring the

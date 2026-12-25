@@ -1,12 +1,12 @@
-# sm2uploader
+# sm2hub
 
-[![Release](https://img.shields.io/github/v/release/VGottselig/sm2uploader?sort=semver)](https://github.com/VGottselig/sm2uploader/releases/latest)
-[![Docker Hub](https://img.shields.io/docker/pulls/gottselig/sm2uploader?logo=docker&label=docker%20pulls)](https://hub.docker.com/r/gottselig/sm2uploader)
-[![Tests](https://github.com/VGottselig/sm2uploader/actions/workflows/release.yml/badge.svg)](https://github.com/VGottselig/sm2uploader/actions/workflows/release.yml)
+[![Release](https://img.shields.io/github/v/release/VGottselig/sm2hub?sort=semver)](https://github.com/VGottselig/sm2hub/releases/latest)
+[![Docker Hub](https://img.shields.io/docker/pulls/gottselig/sm2hub?logo=docker&label=docker%20pulls)](https://hub.docker.com/r/gottselig/sm2hub)
+[![Tests](https://github.com/VGottselig/sm2hub/actions/workflows/release.yml/badge.svg)](https://github.com/VGottselig/sm2hub/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Send G-code from any slicer to your Snapmaker over WiFi and start the print right away — no
-tapping on the touchscreen.** sm2uploader poses as an OctoPrint server, so OrcaSlicer,
+tapping on the touchscreen.** sm2hub poses as an OctoPrint server, so OrcaSlicer,
 PrusaSlicer, SuperSlicer and Cura can use it as a printer. A small web GUI shows the log, your
 uploads and, if you run [Spoolman](https://github.com/Donkie/Spoolman), books the filament each
 print used.
@@ -14,7 +14,8 @@ print used.
 Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Docker container
 (amd64, arm64, Raspberry Pi) or as a single binary on Linux, macOS and Windows.
 
-> This is a fork of [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader) (upstream 3.3).
+> sm2hub is a fork of [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader) (upstream 3.3);
+> up to 4.0.0 it was called sm2uploader too. "sm2" stands for Snapmaker 2.0.
 > The command-line uploader, discovery and SMFix are upstream's work; the web GUI, print start,
 > Spoolman bookings and laser/CNC handling were added here. See the [changelog](CHANGELOG.md).
 
@@ -26,7 +27,7 @@ Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Doc
   restarts and never thrown away when the printer is just busy.
 - **Web GUI** — upload form, live log, progress bar and a table of the last uploads with *Print
   again*, all refreshing by themselves. No build step, no external assets.
-- **Upload now, print later** — a plain *Upload* is kept on sm2uploader and printed from the table
+- **Upload now, print later** — a plain *Upload* is kept on sm2hub and printed from the table
   when you are ready (the Snapmaker does not keep files sent over WiFi anyway).
 - **Spoolman bookings** (optional) — filament used per tool is read from the G-code and booked when
   the print starts; correct or cancel per row, missing spools are created automatically, and the
@@ -45,15 +46,15 @@ Save as `docker-compose.yml`, set the printer's IP (or hostname) and start it wi
 
 ```yaml
 services:
-  sm2uploader:
-    image: gottselig/sm2uploader:latest
-    container_name: sm2uploader
+  sm2hub:
+    image: gottselig/sm2hub:latest
+    container_name: sm2hub
     restart: unless-stopped
     command: ["-host", "192.168.1.50"]       # your Snapmaker
     environment:
       TZ: Europe/Berlin                      # timestamps in the GUI
       # SPOOLMAN_URL: http://spoolman:8000   # optional: filament bookings
-      # MDNS_NAME: sm2uploader (A350)        # optional: be discovered (needs network_mode: host)
+      # MDNS_NAME: sm2hub (A350)        # optional: be discovered (needs network_mode: host)
     ports:
       - "8844:8844"                          # web GUI + OctoPrint API
     volumes:
@@ -83,32 +84,32 @@ Add a *physical printer* / *network printer* of type **OctoPrint**:
 | Cura | *OctoPrint Connection* plugin → add manually | `http://<docker-host>:8844` |
 
 The API key can stay empty or be anything; *Test* should report success. Then
-**Print** = upload and start, **Upload** = keep on sm2uploader for later.
+**Print** = upload and start, **Upload** = keep on sm2hub for later.
 
 ## Binaries
 
 Prefer a plain program over Docker? Download the zip for your system from the
-[latest release](https://github.com/VGottselig/sm2uploader/releases/latest)
+[latest release](https://github.com/VGottselig/sm2hub/releases/latest)
 (Linux amd64 / arm6 / arm7, macOS Intel / Apple Silicon, Windows 32 / 64 bit).
 
 ```bash
 # OctoPrint server + web GUI (CTRL-C to stop)
-./sm2uploader -octoprint :8844 -host 192.168.1.50
+./sm2hub -octoprint :8844 -host 192.168.1.50
 
 # one-off upload from the command line, the printer is discovered
-./sm2uploader /path/to/model.gcode
+./sm2hub /path/to/model.gcode
 ```
 
 On **Windows** double-click `start-octoprint.bat`, enter a port, and keep the window open while
 you print. On **macOS** a downloaded binary is blocked at first — allow it with
-`xattr -d com.apple.quarantine sm2uploader-darwin-*`.
+`xattr -d com.apple.quarantine sm2hub-darwin-*`.
 
 <details>
 <summary>Command-line examples (upstream)</summary>
 
 ```bash
 ## Discover mode
-$ sm2uploader /path/to/code-file1 /path/to/code-file2
+$ sm2hub /path/to/code-file1 /path/to/code-file2
 Discovering ...
 Use the arrow keys to navigate: ↓ ↑ → ←
 ? Found 3 machines:
@@ -122,13 +123,13 @@ Uploading file 'code-file1' [1.2 MB]...
 Upload finished.
 
 ## Use printer id (from knownhosts)
-$ sm2uploader -host J1V19 /path/to/code-file1
+$ sm2hub -host J1V19 /path/to/code-file1
 
 ## If UDP discovery does not work, give the IP
-$ sm2uploader -host 192.168.1.20 /file.gcode
+$ sm2hub -host 192.168.1.20 /file.gcode
 ```
 
-`sm2uploader -h` lists all options. A [Chinese readme](README.zh-cn.md) of the upstream
+`sm2hub -h` lists all options. A [Chinese readme](README.zh-cn.md) of the upstream
 command-line tool is available as well.
 
 </details>
@@ -161,7 +162,7 @@ heating sequence runs and the file becomes the active job. Afterwards `/status` 
 the printer really loaded that file; if it reports a different one, the upload is reported as failed
 instead of a false "Upload finished".
 
-### Upload without start: kept on sm2uploader only
+### Upload without start: kept on sm2hub only
 
 A slicer *Upload* without `print=true` (or the GUI without the checkbox) does **not** go to the
 printer — the Snapmaker does not keep files sent over WiFi anyway. The file is stored next to the
@@ -183,12 +184,12 @@ The job kind comes from the Luban header (`;header_type: laser|cnc|3dp`), otherw
 extension (`.nc` = laser, `.cnc` = CNC, everything else = 3D print). Laser and CNC jobs are sent
 with their `type` and under the name the printer expects (`.nc` / `.cnc`, also when the slicer
 named them `.gcode`), never pass through SMFix and never book filament. Before sending, the mounted
-module is checked: a laser job with the 3D print head on is refused, the file stays on sm2uploader.
+module is checked: a laser job with the 3D print head on is refused, the file stays on sm2hub.
 The upload table has one tab per kind.
 
 ### Discovery via mDNS
 
-With `-mdns "<name>"` sm2uploader announces itself as OctoPrint (`_octoprint._tcp`) with `path`,
+With `-mdns "<name>"` sm2hub announces itself as OctoPrint (`_octoprint._tcp`) with `path`,
 `api`, a stable `uuid` and `model=sm2uploader` in the TXT record, so slicers and Home Assistant
 list it without typing an address. In Docker this needs `network_mode: host`; only LAN interfaces
 are announced (no Docker bridges or VPN tunnels).
@@ -330,7 +331,7 @@ Everything that changes state is a POST, so no link and no browser prefetch can 
 ```bash
 go test -race ./...                         # unit tests; the ledger is concurrency-sensitive
 make linux-amd64                            # or: all, all-zip, darwin-arm64, windows-amd64, ...
-docker build --build-arg VERSION=dev -t sm2uploader .   # the image, multi-arch with buildx
+docker build --build-arg VERSION=dev -t sm2hub .   # the image, multi-arch with buildx
 ```
 
 The parser tests can also run against complete real G-code files, which are not part of the repo:
@@ -343,7 +344,7 @@ How the consumption block in the G-code is laid out: [docs/GCODE-FILAMENT.md](do
 
 ## Releases
 
-A tag `vX.Y.Z` runs the tests and then publishes the Docker image `gottselig/sm2uploader:X.Y.Z`
+A tag `vX.Y.Z` runs the tests and then publishes the Docker image `gottselig/sm2hub:X.Y.Z`
 (and `:latest`) for amd64, arm64 and arm/v7, plus the binaries as a GitHub release. The release
 notes are the matching section of [CHANGELOG.md](CHANGELOG.md).
 
