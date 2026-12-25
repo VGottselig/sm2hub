@@ -2,7 +2,26 @@
 
 Versions of this fork. Up to 3.3 the numbers belong to the original project
 [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader); 4.0.0 is the first release of
-the fork, with all of upstream 3.3.
+the fork.
+
+## 4.1.0
+
+**All of upstream 3.2 and 3.3**
+- J1, Artisan: replies that arrive in several TCP segments no longer abort the connection.
+- J1, Artisan, U1: large files go through a temporary file instead of being held in memory
+  (`SM2UPLOAD_TMPDIR` sets the directory).
+- U1: uploads carry a SHA256 checksum, so the printer rejects damaged files.
+- PrusaSlicer 2.10 and newer are no longer taken for older than 2.8.
+- `-h` is grouped and explains every option and environment variable, clearer error messages.
+
+**Fixed**
+- `-output` on a Snapmaker 2.0: the original was already read when the upload began, so the file
+  could not be sent; now the fixed file is sent.
+- J1, Artisan, U1: the copy for *Print again* could be missing after large uploads.
+- A print start requested for a J1, Artisan or U1 now leaves a note in the log: sm2hub can only
+  upload there, the start happens on the touchscreen. The README used to promise more.
+
+**Docs:** screenshots, a compose file with Spoolman, a table of what works on which printer.
 
 ## 4.0.1
 
@@ -19,7 +38,7 @@ the fork, with all of upstream 3.3.
 
 ## 4.0.0
 
-First release of the fork, built on upstream 3.3.
+First release of the fork, built on upstream 3.1 (these notes first said 3.3, which was wrong).
 
 **Start prints from the slicer**
 - Upload and start in one go (`print=true` from the slicer, `-start`, or the GUI checkbox), with

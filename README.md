@@ -9,10 +9,18 @@
 tapping on the touchscreen.** sm2hub poses as an OctoPrint server, so OrcaSlicer,
 PrusaSlicer, SuperSlicer and Cura can use it as a printer. A small web GUI shows the log, your
 uploads and, if you run [Spoolman](https://github.com/Donkie/Spoolman), books the filament each
-print used.
+print used. Spoolman is optional, everything else works without it.
 
-Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Docker container
-(amd64, arm64, Raspberry Pi) or as a single binary on Linux, macOS and Windows.
+![The web GUI: upload table with filament bookings, filament stock and upload form](docs/screenshots/gui.png)
+
+| Printer | Upload | Start the print | Laser / CNC module check |
+|---|---|---|---|
+| Snapmaker 2.0 (A150 / A250 / A350) | ✓ | ✓ | ✓ |
+| J1, Artisan, U1 | ✓ | on the touchscreen | – |
+
+Developed and used daily with an A350; J1, Artisan and U1 rely on upstream's code and are not
+tested here. Runs as a Docker container (amd64, arm64, Raspberry Pi) or as a single binary on
+Linux, macOS and Windows.
 
 > sm2hub is a fork of [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader) (upstream 3.3);
 > up to 4.0.0 it was called sm2uploader too. "sm2" stands for Snapmaker 2.0.
@@ -21,7 +29,7 @@ Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Doc
 
 ## Features
 
-- **Print from the slicer** — *Print* in the slicer uploads and starts the job with the same
+- **Print from the slicer** — (Snapmaker 2.0) *Print* in the slicer uploads and starts the job with the same
   sequence as Snapmaker Luban (heating included), then checks that the printer really loaded it.
 - **Authorize once** — the touchscreen *Allow* is needed a single time; the token is kept across
   restarts and never thrown away when the printer is just busy.
@@ -37,7 +45,7 @@ Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Doc
 - **Found automatically** — announces itself as OctoPrint via mDNS, so slicers and Home Assistant
   discover it; finds the printer itself by UDP broadcast like Luban.
 - **Multi-extruder optimizations** (upstream SMFix) — smart preheat on tool changes, shutting off
-  unused nozzles, a reinforced prime tower.
+  nozzles that are no longer needed.
 
 ## Quick start (Docker)
 
@@ -50,15 +58,13 @@ services:
     image: gottselig/sm2hub:latest
     container_name: sm2hub
     restart: unless-stopped
-    command: ["-host", "192.168.1.50"]       # your Snapmaker
+    command: ["-host", "192.168.1.50"]   # your Snapmaker
     environment:
-      TZ: Europe/Berlin                      # timestamps in the GUI
-      # SPOOLMAN_URL: http://spoolman:8000   # optional: filament bookings
-      # MDNS_NAME: sm2hub (A350)        # optional: be discovered (needs network_mode: host)
+      TZ: Europe/Berlin                  # timestamps in the GUI
     ports:
-      - "8844:8844"                          # web GUI + OctoPrint API
+      - "8844:8844"                      # web GUI + OctoPrint API
     volumes:
-      - sm2_data:/data                       # token, upload ledger, G-code copies – keep it
+      - sm2_data:/data                   # token, upload table, G-code copies – keep it
 
 volumes:
   sm2_data:
@@ -69,9 +75,58 @@ volumes:
    touchscreen whether to **Allow** the connection — confirm it. From then on it stays silent.
 3. Update with `docker compose pull && docker compose up -d`; the token survives in `/data`.
 
-For mDNS discovery use `network_mode: host` instead of `ports:` (multicast has to reach the LAN).
-To book filament, the container must reach Spoolman — on the same Docker network use
-`http://spoolman:8000`, with host networking Spoolman's published port.
+To be discovered via mDNS, set `MDNS_NAME: sm2hub (A350)` and use `network_mode: host` instead of
+`ports:` (multicast has to reach the LAN).
+
+### With Spoolman (optional)
+
+Without `SPOOLMAN_URL` uploads are only listed and nothing is booked. To book filament, add the
+URL of your Spoolman, or run both together:
+
+```yaml
+services:
+  sm2hub:
+    image: gottselig/sm2hub:latest
+    container_name: sm2hub
+    restart: unless-stopped
+    command: ["-host", "192.168.1.50"]   # your Snapmaker
+    environment:
+      TZ: Europe/Berlin
+      SPOOLMAN_URL: http://spoolman:8000 # switches the filament bookings on
+    ports:
+      - "8844:8844"
+    volumes:
+      - sm2_data:/data
+
+  spoolman:
+    image: ghcr.io/donkie/spoolman:latest
+    container_name: spoolman
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+    ports:
+      - "7912:8000"                      # Spoolman's own web GUI
+    volumes:
+      - spoolman_data:/home/app/.local/share/spoolman
+
+volumes:
+  sm2_data:
+  spoolman_data:
+```
+
+Spoolman's own GUI is at `http://<docker-host>:7912`. You do not have to enter anything there first:
+missing spools are created from the G-code. If sm2hub runs with `network_mode: host`, it reaches
+Spoolman through the published port: `SPOOLMAN_URL: http://127.0.0.1:7912`.
+
+## Screenshots
+
+| | |
+|---|---|
+| **Upload in progress** | ![Progress bar of a running upload](docs/screenshots/progress.png) |
+| **Print again, change filament, delete** | ![Menu of an upload row](docs/screenshots/menu.png) |
+| **Laser and CNC jobs have their own tabs** | ![Laser tab](docs/screenshots/laser.png) |
+
+The jobs shown are demo data.
 
 ## Setting up the slicer
 
@@ -155,6 +210,9 @@ step. It has **no authentication**: keep the port on a trusted LAN. Everything t
 is a POST, so no link and no browser prefetch can trigger it.
 
 ### Start prints after upload
+
+This works on the Snapmaker 2.0 only. On J1, Artisan and U1 the file is uploaded, the log says so,
+and the print is started on the touchscreen; nothing is booked until you press *Book*.
 
 `-start` (or `START=true`, or `print=true` from the slicer, or the GUI checkbox) uploads via
 `/prepare_print` and then calls `/start_print` — the same sequence Snapmaker Luban uses, so the
@@ -308,6 +366,7 @@ Every option is a flag with an environment-variable fallback; the flag wins. In 
 | `-tool1` / `-tool2` / `-bed` | `TOOL1` / `TOOL2` / `BED` | `0` | preheat temperatures |
 | `-home` | `HOME` | `false` | home the printer |
 | `-debug` | `DEBUG` | `false` | verbose logging |
+| — | `SM2UPLOAD_TMPDIR` | `-output`, else the system's | temporary files of large uploads to J1, Artisan and U1 |
 | — | `TZ` | UTC | time zone of the timestamps, e.g. `Europe/Berlin` (zone data is built in) |
 
 ## HTTP endpoints

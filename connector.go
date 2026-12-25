@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"time"
@@ -56,14 +57,20 @@ func (p *Payload) ReadableSize() string {
 	return humanReadableSize(p.Size)
 }
 
-func (p *Payload) GetContent(nofix bool) (cont []byte, err error) {
-	if nofix || !p.ShouldBeFix() {
-		cont, err = io.ReadAll(p.File)
-	} else {
-		cont, err = postProcess(p.File)
-		p.Size = int64(len(cont))
+// GetContent returns the content as it goes to the printer and sets Size to its
+// exact length. The HTTP upload needs both before the first byte is sent.
+func (p *Payload) GetContent(nofix bool) ([]byte, error) {
+	rc, err := p.StreamContent(nofix)
+	if err != nil {
+		return nil, err
 	}
-	return cont, err
+	defer rc.Close()
+	cont, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, err
+	}
+	p.Size = int64(len(cont))
+	return cont, nil
 }
 
 // StreamContent returns an io.ReadCloser that streams the file content.
@@ -73,10 +80,8 @@ func (p *Payload) GetContent(nofix bool) (cont []byte, err error) {
 // Otherwise, it pipes through postProcess.
 func (p *Payload) StreamContent(nofix bool) (io.ReadCloser, error) {
 	if nofix || !p.ShouldBeFix() {
-		// Try to use ReadCloser directly if the underlying reader supports it
-		if rc, ok := p.File.(io.ReadCloser); ok {
-			return rc, nil
-		}
+		// The caller owns p.File: closing the stream must not close it, the file
+		// is read again afterwards for the copy behind the upload table.
 		return io.NopCloser(p.File), nil
 	}
 
@@ -92,17 +97,11 @@ func (p *Payload) StreamContent(nofix bool) (io.ReadCloser, error) {
 		return f, nil
 	}
 
-	// For files that need post-processing, use a pipe to stream
+	// For files that need post-processing, stream the fix to the pipe
+	// incrementally instead of buffering the whole output in memory.
 	pr, pw := io.Pipe()
 	go func() {
-		cont, err := postProcess(p.File)
-		if err != nil {
-			pw.CloseWithError(err)
-			return
-		}
-		p.Size = int64(len(cont))
-		pw.Write(cont)
-		pw.Close()
+		pw.CloseWithError(postProcessTo(pw, p.File))
 	}()
 	return pr, nil
 }
@@ -140,7 +139,6 @@ type Handler interface {
 	SetToolTemperature(int, int) error
 	SetBedTemperature(int, int) error
 	Home() error
-	StartPrint() error
 }
 
 func (c *connector) RegisterHandler(h Handler) {
@@ -165,7 +163,8 @@ func (c *connector) Upload(printer *Printer, payload *Payload, start bool) error
 			}
 			defer h.Disconnect()
 
-			// Persist the (possibly refreshed) token so it survives restarts.
+			// Persist the (possibly refreshed) token so it survives restarts,
+			// including an unclean exit that skips the shutdown defer.
 			if OnPrinterUpdate != nil {
 				OnPrinterUpdate(printer)
 			}
@@ -190,6 +189,9 @@ func (c *connector) Upload(printer *Printer, payload *Payload, start bool) error
 			// don't start at all -- so a start request there must not be booked as
 			// started.
 			payload.Uploaded = true
+			if start && !payload.Started {
+				log.Printf("'%s' is on the printer, but starting is only supported on the Snapmaker 2.0 -- start it on the touchscreen", payload.Name)
+			}
 
 			// Return nil if successful
 			return nil

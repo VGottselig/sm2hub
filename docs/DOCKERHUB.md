@@ -5,7 +5,9 @@ tapping on the touchscreen. sm2hub poses as an OctoPrint server, so OrcaSlicer, 
 SuperSlicer and Cura can use it as a printer. A small web GUI shows the log, your uploads and, with
 [Spoolman](https://github.com/Donkie/Spoolman), books the filament each print used.
 
-Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan · amd64, arm64, arm/v7 (Raspberry Pi)
+![Web GUI](https://raw.githubusercontent.com/VGottselig/sm2hub/master/docs/screenshots/gui.png)
+
+Snapmaker 2.0 (A150 / A250 / A350); J1, Artisan and U1 upload only (start on the touchscreen) · amd64, arm64, arm/v7 (Raspberry Pi)
 
 Source and full documentation: **[github.com/VGottselig/sm2hub](https://github.com/VGottselig/sm2hub)**
 
@@ -27,15 +29,13 @@ services:
     image: gottselig/sm2hub:latest
     container_name: sm2hub
     restart: unless-stopped
-    command: ["-host", "192.168.1.50"]       # your Snapmaker
+    command: ["-host", "192.168.1.50"]   # your Snapmaker
     environment:
-      TZ: Europe/Berlin
-      # SPOOLMAN_URL: http://spoolman:8000   # optional: filament bookings
-      # MDNS_NAME: sm2hub (A350)        # optional: be discovered (needs network_mode: host)
+      TZ: Europe/Berlin                  # timestamps in the GUI
     ports:
-      - "8844:8844"                          # web GUI + OctoPrint API
+      - "8844:8844"                      # web GUI + OctoPrint API
     volumes:
-      - sm2_data:/data                       # token, upload ledger, G-code copies – keep it
+      - sm2_data:/data                   # token, upload table, G-code copies – keep it
 
 volumes:
   sm2_data:
@@ -45,6 +45,10 @@ volumes:
 on the touchscreen once. In the slicer add an **OctoPrint** printer with the URL
 `http://<docker-host>:8844` (any or no API key). *Print* uploads and starts, *Upload* keeps the
 file for later.
+
+**With Spoolman (optional):** everything but the filament bookings works without it. To book
+filament, set `SPOOLMAN_URL` to your Spoolman, e.g. `http://spoolman:8000`. A complete compose file
+with both is in the [README](https://github.com/VGottselig/sm2hub#with-spoolman-optional).
 
 Update with `docker compose pull && docker compose up -d`.
 
