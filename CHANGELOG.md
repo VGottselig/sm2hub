@@ -4,6 +4,19 @@ Versions of this fork. Up to 3.3 the numbers belong to the original project
 [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader); 4.0.0 is the first release of
 the fork, with all of upstream 3.3.
 
+## 4.0.1
+
+**The fork is now called sm2hub.** Up to 4.0.0 it had the same name as the original project.
+
+- New names: repository `VGottselig/sm2hub` (old links redirect), Docker image `gottselig/sm2hub`,
+  binaries `sm2hub-<os>-<arch>`, mDNS host `sm2hub.local`.
+- Switching: replace the image `gottselig/sm2uploader` by `gottselig/sm2hub` and keep the `/data`
+  volume. Options, environment variables, files and the Spoolman field `sm2_preset` are unchanged.
+  The old image was removed from Docker Hub.
+- The mDNS record still says `model=sm2uploader` and keeps its `uuid`, so programs that look for it
+  keep working.
+- Fixed: `start-octoprint.bat` looked for file names that are not in the Windows downloads.
+
 ## 4.0.0
 
 First release of the fork, built on upstream 3.3.

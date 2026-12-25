@@ -60,7 +60,7 @@ type UploadRow struct {
 	// booking of the row then goes to SpoolID instead of resolving the preset.
 	SpoolManual bool `yaml:"spool_manual,omitempty"`
 
-	// Stored marks a file that sits on sm2uploader only (FileID) and was never
+	// Stored marks a file that sits on sm2hub only (FileID) and was never
 	// sent to the printer: an Orca "Upload" without start, or an Upload+Start that
 	// failed before the file arrived. "Print" in the row menu sends it and books
 	// this very row; afterwards the flag is gone. UploadError is why the last

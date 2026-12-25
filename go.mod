@@ -1,4 +1,4 @@
-module github.com/macdylan/sm2uploader
+module github.com/VGottselig/sm2hub
 
 go 1.24.0
 

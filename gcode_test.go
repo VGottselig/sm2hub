@@ -307,7 +307,7 @@ func TestParseDerivesCostForSingleSlot(t *testing.T) {
 // a real ~24 KB block sitting behind millions of bytes of body G-Code. The files
 // live outside the repo (~9 MB), so point SM2_GCODE_SAMPLES at them to run it:
 //
-//	SM2_GCODE_SAMPLES=/home/gad/sm2uploader-build/gcode-samples go test -run FullReal
+//	SM2_GCODE_SAMPLES=/path/to/gcode-samples go test -run FullReal
 func TestParseFullRealFiles(t *testing.T) {
 	dir := os.Getenv("SM2_GCODE_SAMPLES")
 	if dir == "" {

@@ -19,7 +19,7 @@ var SpoolmanLowG = 100
 // read-modify-write of booked_g safe.
 var bookMu sync.Mutex
 
-// RecordStored writes the rows for a file that is on sm2uploader only: an Orca
+// RecordStored writes the rows for a file that is on sm2hub only: an Orca
 // "Upload" without start, or an Upload+Start that never reached the printer
 // (uploadErr says why; empty for the plain upload). The rows are open at 0 g --
 // the same state as after a cancel -- with the spool already resolved, and

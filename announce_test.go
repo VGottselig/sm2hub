@@ -26,7 +26,7 @@ func TestMDNSTXT(t *testing.T) {
 
 // Home Assistant keys the discovered OctoPrint by its uuid: stable per name.
 func TestMDNSUUID(t *testing.T) {
-	a, b := mdnsUUID("sm2uploader (A350)"), mdnsUUID("sm2uploader (A350)")
+	a, b := mdnsUUID("sm2hub (A350)"), mdnsUUID("sm2hub (A350)")
 	if a != b || a == mdnsUUID("other") {
 		t.Errorf("uuid not stable per name: %s %s", a, b)
 	}

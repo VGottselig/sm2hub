@@ -3,7 +3,7 @@
 #   push / pull request  -> go vet + tests (with -race), nothing is published
 #   tag vX.Y.Z           -> tests, then
 #                           - the Docker image (amd64, arm64, arm/v7) is pushed as
-#                             docker.io/<DOCKER_USER>/sm2uploader:X.Y.Z and :latest,
+#                             docker.io/<DOCKER_USER>/sm2hub:X.Y.Z and :latest,
 #                             the Docker Hub description comes from docs/DOCKERHUB.md
 #                           - the binaries (Linux, macOS, Windows, Raspberry Pi) are attached
 #                             as zip files to a GitHub release; its notes are the section
@@ -57,7 +57,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: docker.io/${{ secrets.DOCKER_USER }}/sm2uploader
+          images: docker.io/${{ secrets.DOCKER_USER }}/sm2hub
           tags: |
             type=raw,value=${{ steps.v.outputs.version }}
             type=raw,value=latest
@@ -78,7 +78,7 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_USER }}
           password: ${{ secrets.DOCKER_PAT }}
-          repository: ${{ secrets.DOCKER_USER }}/sm2uploader
+          repository: ${{ secrets.DOCKER_USER }}/sm2hub
           short-description: Upload and start prints on Snapmaker printers from any slicer – web GUI, Spoolman bookings
           readme-filepath: docs/DOCKERHUB.md
 

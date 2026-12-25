@@ -129,7 +129,7 @@ Consistency check: `used[g] = used[cm3] × filament_density`, 37.04 × 1.24 = 45
 ## 7. When the consumption comments are missing
 
 Not every G-code has the `; filament used …` lines (another slicer, a reduced export). Then the
-consumption exists **only** in the E-axis moves. For reference (sm2uploader does not compute it):
+consumption exists **only** in the E-axis moves. For reference (sm2hub does not compute it):
 
 - Extrusion mode: `M82` = absolute, `M83` = relative. **Snapmaker Orca uses relative extrusion (`M83`).**
 - `G92 E0` resets the E origin (only relevant in absolute mode).

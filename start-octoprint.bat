@@ -1,5 +1,5 @@
 @echo off
-echo Will start the sm2uploader in OctoPrint mode. press Ctrl+C to exit.
+echo Will start the sm2hub in OctoPrint mode. press Ctrl+C to exit.
 
 rem set host=-host A350
 set host=
@@ -15,8 +15,8 @@ if %port% LSS 1024 (
 set wdir=%~dp0
 cd /d %wdir%
 
-set w64=sm2uploader-win64.exe
-set w32=sm2uploader-win32.exe
+set w64=sm2hub-windows-amd64.exe
+set w32=sm2hub-windows-386.exe
 set cmd=
 
 where /q %w32% && set "cmd=%w32%"

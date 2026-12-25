@@ -241,8 +241,8 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		}
 		page := `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
 			`<meta name="viewport" content="width=device-width,initial-scale=1">` +
-			`<title>sm2uploader</title><style>` + pageCSS + `</style></head><body>` +
-			`<h1>sm2uploader <span class="ver">` + html.EscapeString(Version) + `</span></h1>` +
+			`<title>sm2hub</title><style>` + pageCSS + `</style></head><body>` +
+			`<h1>sm2hub <span class="ver">` + html.EscapeString(Version) + `</span></h1>` +
 			`<div class="meta">printer <b>` + html.EscapeString(printer.ID) + `</b> @ ` +
 			html.EscapeString(printer.IP) + ` · ` + protocol + `</div>` +
 			banner +
@@ -255,7 +255,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			`<form class="upload" method="POST" action="/api/files/local" enctype="multipart/form-data">` +
 			`<input type="hidden" name="gui" value="1">` +
 			`<input type="file" name="file" accept=".gcode,.gco,.g,.nc,.cnc" required>` +
-			`<label title="kept on sm2uploader only, send or start it later from the table"><input type="radio" name="mode" value="store" checked> Only sm2</label>` +
+			`<label title="kept on sm2hub only, send or start it later from the table"><input type="radio" name="mode" value="store" checked> Only sm2</label>` +
 			`<label title="sent to the printer without starting it; start it later at the printer or with Print in the table"><input type="radio" name="mode" value="upload"> Upload to printer</label>` +
 			`<label title="sent to the printer and started right away (3D print, laser or CNC is read from the file)"><input type="radio" name="mode" value="print"> Upload and start</label>` +
 			`<button type="submit">Upload</button>` +
@@ -621,13 +621,13 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		tab := "&tab=" + url.QueryEscape(payload.JobKind())
 
 		// Orca "Upload" (no start) does not go to the printer at all: the file is
-		// kept on sm2uploader and gets open rows at 0 g, printed later from the
+		// kept on sm2hub and gets open rows at 0 g, printed later from the
 		// table. A plain upload to the printer is useless anyway -- the Snapmaker
 		// does not keep files sent over WiFi.
 		if !startRequested && !sendOnly {
 			fileID := keepPrintedFile(file, payload.Name)
 			if fileID == "" {
-				msg := "could not store '" + payload.Name + "' on sm2uploader (cache disabled or not writable)"
+				msg := "could not store '" + payload.Name + "' on sm2hub (cache disabled or not writable)"
 				log.Print(msg)
 				_stats.addFailure(payload.Name, fd.Size)
 				if gui {
@@ -639,7 +639,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 			}
 			RecordStored(gcodeUse, payload.Name, fd.Size, fileID, "")
 			_stats.addSuccess(payload.Name, fd.Size)
-			log.Printf("Stored on sm2uploader only, NOT sent to the printer: %s [%s] -- print it from the uploads table",
+			log.Printf("Stored on sm2hub only, NOT sent to the printer: %s [%s] -- print it from the uploads table",
 				payload.Name, humanReadableSize(fd.Size))
 			if gui {
 				http.Redirect(w, r, "/?ok="+url.QueryEscape("Stored (not sent to the printer): "+payload.Name)+tab, http.StatusSeeOther)
@@ -667,7 +667,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 		}
 
 		// An Upload+Start that never got the file onto the printer ends up exactly
-		// like an Upload without start: stored on sm2uploader, open rows at 0 g,
+		// like an Upload without start: stored on sm2hub, open rows at 0 g,
 		// "Print" in the menu -- plus the reason on the row. Orca still gets 200,
 		// because a failure there throws the slice export away; log, banner and
 		// table say unmistakably that nothing arrived at the printer. Nothing is
@@ -681,7 +681,7 @@ func startOctoPrintServer(listenAddr string, printer *Printer) error {
 				reason := uploadFailure(err)
 				RecordStored(gcodeUse, payload.Name, fd.Size, fileID, reason)
 				_stats.addFailure(payload.Name, fd.Size)
-				msg := fmt.Sprintf("%s -- '%s' [%s] is stored on sm2uploader only, it is NOT on the printer. Print it from the uploads table.",
+				msg := fmt.Sprintf("%s -- '%s' [%s] is stored on sm2hub only, it is NOT on the printer. Print it from the uploads table.",
 					reason, payload.Name, humanReadableSize(fd.Size))
 				log.Print(msg)
 				if gui {
