@@ -15,7 +15,7 @@ func flag_usage() {
 	ex, _ := os.Executable()
 	usage := `%s [options] file1.gcode file2.nc ...
 
-%s <https://github.com/macdylan/sm2uploader>
+%s <https://github.com/VGottselig/sm2uploader>
 
 Options:
 `

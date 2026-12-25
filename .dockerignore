@@ -1,0 +1,7 @@
+dist/
+.git/
+.github/
+docs/
+testdata/
+*.md
+*.bat

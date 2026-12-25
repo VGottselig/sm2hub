@@ -1,34 +1,110 @@
-[中文说明|Chinese Readme](README.zh-cn.md)
-
 # sm2uploader
 
-A command-line tool for send the gcode file to Snapmaker Printers via WiFi connection.
+[![Release](https://img.shields.io/github/v/release/VGottselig/sm2uploader?sort=semver)](https://github.com/VGottselig/sm2uploader/releases/latest)
+[![Docker Hub](https://img.shields.io/docker/pulls/gottselig/sm2uploader?logo=docker&label=docker%20pulls)](https://hub.docker.com/r/gottselig/sm2uploader)
+[![Tests](https://github.com/VGottselig/sm2uploader/actions/workflows/release.yml/badge.svg)](https://github.com/VGottselig/sm2uploader/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **This is a fork** of [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader). On top of
-> upstream it adds a web GUI, starting prints straight after upload, a token that survives restarts,
-> and filament consumption booked to [Spoolman](https://github.com/Donkie/Spoolman).
-> See [Fork additions](#fork-additions). Only two of the changes here are offered upstream
-> (PRs #35 and #36); the rest is fork-only.
+**Send G-code from any slicer to your Snapmaker over WiFi and start the print right away — no
+tapping on the touchscreen.** sm2uploader poses as an OctoPrint server, so OrcaSlicer,
+PrusaSlicer, SuperSlicer and Cura can use it as a printer. A small web GUI shows the log, your
+uploads and, if you run [Spoolman](https://github.com/Donkie/Spoolman), books the filament each
+print used.
 
-## Features:
-- Auto discover printers (UDP broadcast, same as Snapmaker Luban)
-- Upload any type of file does not depend on the head/module limit
-- Simulated a OctoPrint server, so that it can be in any slicing software such as Cura/PrusaSlicer/SuperSlicer/OrcaSlicer send gcode to the printer
-- Smart pre-heat for switch tools, shutoff nozzles that are no longer in use, and other optimization features for multi-extruders.
-- Reinforce the prime tower to avoid it collapse for multi-filament printing
-- No need to click Yes button on the touch screen every time for authorization connect
-- Support Snapmaker 2 A150/250/350, J1, Artisan
-- Support for multiple platforms including win/macOS/Linux/RaspberryPi
+Works with the Snapmaker 2.0 (A150 / A250 / A350), J1 and Artisan. Runs as a Docker container
+(amd64, arm64, Raspberry Pi) or as a single binary on Linux, macOS and Windows.
 
-## Usage:
-Download [sm2uploader](https://github.com/macdylan/sm2uploader/releases)
-  - Linux/macOS: `chmod +x sm2uploader`
+> This is a fork of [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader) (upstream 3.3).
+> The command-line uploader, discovery and SMFix are upstream's work; the web GUI, print start,
+> Spoolman bookings and laser/CNC handling were added here. See the [changelog](CHANGELOG.md).
 
-for Windows:
- - locate to the sm2uploader folder, and double-click `start-octoprint.bat`
- - type a port number for octoprint that you wish to listen
- - when `Server started ...` message appears, the startup was successful, do not close the cmd window, and go to the slicer software to setup a OctoPrint printer
- - use `http://127.0.0.1:(PORT NUM)` as url, click the Test Connect button, all configuration will be finished if successful.
+## Features
+
+- **Print from the slicer** — *Print* in the slicer uploads and starts the job with the same
+  sequence as Snapmaker Luban (heating included), then checks that the printer really loaded it.
+- **Authorize once** — the touchscreen *Allow* is needed a single time; the token is kept across
+  restarts and never thrown away when the printer is just busy.
+- **Web GUI** — upload form, live log, progress bar and a table of the last uploads with *Print
+  again*, all refreshing by themselves. No build step, no external assets.
+- **Upload now, print later** — a plain *Upload* is kept on sm2uploader and printed from the table
+  when you are ready (the Snapmaker does not keep files sent over WiFi anyway).
+- **Spoolman bookings** (optional) — filament used per tool is read from the G-code and booked when
+  the print starts; correct or cancel per row, missing spools are created automatically, and the
+  stock is shown as colour chips.
+- **Laser and CNC** — jobs are recognized, sent as `.nc` / `.cnc` with the right type, and refused
+  before sending if the wrong module is mounted.
+- **Found automatically** — announces itself as OctoPrint via mDNS, so slicers and Home Assistant
+  discover it; finds the printer itself by UDP broadcast like Luban.
+- **Multi-extruder optimizations** (upstream SMFix) — smart preheat on tool changes, shutting off
+  unused nozzles, a reinforced prime tower.
+
+## Quick start (Docker)
+
+Save as `docker-compose.yml`, set the printer's IP (or hostname) and start it with
+`docker compose up -d`:
+
+```yaml
+services:
+  sm2uploader:
+    image: gottselig/sm2uploader:latest
+    container_name: sm2uploader
+    restart: unless-stopped
+    command: ["-host", "192.168.1.50"]       # your Snapmaker
+    environment:
+      TZ: Europe/Berlin                      # timestamps in the GUI
+      # SPOOLMAN_URL: http://spoolman:8000   # optional: filament bookings
+      # MDNS_NAME: sm2uploader (A350)        # optional: be discovered (needs network_mode: host)
+    ports:
+      - "8844:8844"                          # web GUI + OctoPrint API
+    volumes:
+      - sm2_data:/data                       # token, upload ledger, G-code copies – keep it
+
+volumes:
+  sm2_data:
+```
+
+1. Open `http://<docker-host>:8844` — the GUI shows the log.
+2. Send the first job (from the slicer or the GUI upload form). The printer asks once on the
+   touchscreen whether to **Allow** the connection — confirm it. From then on it stays silent.
+3. Update with `docker compose pull && docker compose up -d`; the token survives in `/data`.
+
+For mDNS discovery use `network_mode: host` instead of `ports:` (multicast has to reach the LAN).
+To book filament, the container must reach Spoolman — on the same Docker network use
+`http://spoolman:8000`, with host networking Spoolman's published port.
+
+## Setting up the slicer
+
+Add a *physical printer* / *network printer* of type **OctoPrint**:
+
+| Slicer | Where | Host / URL |
+|---|---|---|
+| OrcaSlicer, Snapmaker Orca | printer → *Connection* (Wi-Fi icon) → Host type *OctoPrint* | `http://<docker-host>:8844` |
+| PrusaSlicer, SuperSlicer | *Physical printer* → *OctoPrint* | `http://<docker-host>:8844` |
+| Cura | *OctoPrint Connection* plugin → add manually | `http://<docker-host>:8844` |
+
+The API key can stay empty or be anything; *Test* should report success. Then
+**Print** = upload and start, **Upload** = keep on sm2uploader for later.
+
+## Binaries
+
+Prefer a plain program over Docker? Download the zip for your system from the
+[latest release](https://github.com/VGottselig/sm2uploader/releases/latest)
+(Linux amd64 / arm6 / arm7, macOS Intel / Apple Silicon, Windows 32 / 64 bit).
+
+```bash
+# OctoPrint server + web GUI (CTRL-C to stop)
+./sm2uploader -octoprint :8844 -host 192.168.1.50
+
+# one-off upload from the command line, the printer is discovered
+./sm2uploader /path/to/model.gcode
+```
+
+On **Windows** double-click `start-octoprint.bat`, enter a port, and keep the window open while
+you print. On **macOS** a downloaded binary is blocked at first — allow it with
+`xattr -d com.apple.quarantine sm2uploader-darwin-*`.
+
+<details>
+<summary>Command-line examples (upstream)</summary>
 
 ```bash
 ## Discover mode
@@ -44,52 +120,27 @@ Printer Model: Snapmaker J1
 Uploading file 'code-file1' [1.2 MB]...
   - SACP sending 100%
 Upload finished.
-Uploading file 'code-file2' [1.0 MB]...
-  - SACP sending 100%
-Upload finished.
 
-## Use printer id
+## Use printer id (from knownhosts)
 $ sm2uploader -host J1V19 /path/to/code-file1
-Discovering ...
-Printer IP: 192.168.1.19
-Printer Model: Snapmaker J1
-Uploading file 'code-file1' [1.2 MB]...
-  - SACP sending 100%
-Upload finished.
 
-## OctoPrint server (CTRL-C to stop)
-$ sm2uploader -octoprint 127.0.0.1:8844 -host A350
-Printer IP: 192.168.1.20
-Printer Model: Snapmaker 2 Model A350
-Starting OctoPrint server on :8844 ...
-Server started, now you can upload files to http://127.0.0.1:8844
-Request GET /api/version completed in 6.334µs
-  - HTTP sending 100.0%
-Upload finished: model.gcode [382.2 KB]
-Request POST /api/files/local completed in 951.080458ms
+## If UDP discovery does not work, give the IP
+$ sm2uploader -host 192.168.1.20 /file.gcode
 ```
 
-If UDP Discover can not work, use `sm2uploader -host 192.168.1.20 /file.gcode` to directly upload to printer.
+`sm2uploader -h` lists all options. A [Chinese readme](README.zh-cn.md) of the upstream
+command-line tool is available as well.
 
-If `host` in `knownhosts`, `-host printer-id` is very convenient.
-
-Get help: `sm2uploader -h`
-
-## Fix the "can not be opened because it is from an unidentified developer"
-
-Solution: https://osxdaily.com/2012/07/27/app-cant-be-opened-because-it-is-from-an-unidentified-developer/
-
-or:
-`xattr -d com.apple.quarantine sm2uploader-darwin`
+</details>
 
 ---
 
-# Fork additions
+## How it works
 
-Everything below only exists in this fork. All of it hangs off the OctoPrint server, so it needs
-`-octoprint <addr>`; the plain command-line upload paths are untouched.
+All of this hangs off the OctoPrint server (`-octoprint`); the plain command-line upload is
+unchanged from upstream.
 
-## Web GUI
+### Web GUI
 
 Open the OctoPrint address in a browser (e.g. `http://localhost:8844`) and you get more than the
 slicer endpoint:
@@ -102,7 +153,7 @@ The page is a single self-contained HTML string with inline CSS, no external ass
 step. It has **no authentication**: keep the port on a trusted LAN. Everything that changes state
 is a POST, so no link and no browser prefetch can trigger it.
 
-## Start prints after upload
+### Start prints after upload
 
 `-start` (or `START=true`, or `print=true` from the slicer, or the GUI checkbox) uploads via
 `/prepare_print` and then calls `/start_print` — the same sequence Snapmaker Luban uses, so the
@@ -110,7 +161,7 @@ heating sequence runs and the file becomes the active job. Afterwards `/status` 
 the printer really loaded that file; if it reports a different one, the upload is reported as failed
 instead of a false "Upload finished".
 
-## Upload without start: kept on sm2uploader only
+### Upload without start: kept on sm2uploader only
 
 A slicer *Upload* without `print=true` (or the GUI without the checkbox) does **not** go to the
 printer — the Snapmaker does not keep files sent over WiFi anyway. The file is stored next to the
@@ -121,11 +172,28 @@ An Upload+Start that never got the file onto the printer (offline, busy, touchsc
 timed out) ends up exactly the same way, with the reason as a ⚠ on the tag. The slicer still gets
 HTTP 200, otherwise it throws the export away. Nothing is retried automatically.
 
-The ⋯ menu of a row also holds *Print again*, *Change filament …* (refund on the old spool, the
+The ⋯ menu of a row also holds *Upload to printer* (sent, not started — handy for laser and CNC
+jobs you start at the machine), *Print again*, *Change filament …* (refund on the old spool, the
 same grams on the new one) and *Delete* (removes the upload and its copy from the table; Spoolman
 bookings stay untouched — cancel first to refund).
 
-## Token persistence
+### Laser and CNC jobs
+
+The job kind comes from the Luban header (`;header_type: laser|cnc|3dp`), otherwise from the
+extension (`.nc` = laser, `.cnc` = CNC, everything else = 3D print). Laser and CNC jobs are sent
+with their `type` and under the name the printer expects (`.nc` / `.cnc`, also when the slicer
+named them `.gcode`), never pass through SMFix and never book filament. Before sending, the mounted
+module is checked: a laser job with the 3D print head on is refused, the file stays on sm2uploader.
+The upload table has one tab per kind.
+
+### Discovery via mDNS
+
+With `-mdns "<name>"` sm2uploader announces itself as OctoPrint (`_octoprint._tcp`) with `path`,
+`api`, a stable `uuid` and `model=sm2uploader` in the TXT record, so slicers and Home Assistant
+list it without typing an address. In Docker this needs `network_mode: host`; only LAN interfaces
+are announced (no Docker bridges or VPN tunnels).
+
+### Token persistence
 
 The printer token is written to `knownhosts` as soon as it is (re)obtained, not only on a clean
 shutdown, so it survives an unclean restart and does not force a fresh touchscreen authorization.
@@ -133,7 +201,7 @@ A `403` from `/connect` is treated as *printer busy* (another client holds the p
 connection) and keeps the valid token instead of discarding it. Waiting for the touchscreen is
 capped at 5 minutes so the printer is never blocked indefinitely.
 
-## Filament bookings to Spoolman
+### Filament bookings to Spoolman
 
 Every upload is parsed for its filament consumption and recorded; when a print is actually started,
 the consumption is booked to Spoolman right away.
@@ -218,73 +286,68 @@ Files without that block still get a row, just without filament data.
 
 ## Configuration
 
-Every option is a flag with an environment-variable fallback; the flag wins.
+Every option is a flag with an environment-variable fallback; the flag wins. In the Docker image
+`OCTOPRINT=0.0.0.0:8844` and `KNOWN_HOSTS=/data/hosts.yaml` are preset.
 
 | Flag | Env | Default | Meaning |
 |---|---|---|---|
 | `-octoprint` | `OCTOPRINT` | — | listen address; **required** for the GUI and everything above |
-| `-host` | `HOST` | — | printer id / ip / hostname |
+| `-host` | `HOST` | — | printer id / IP / hostname (discovered if empty) |
 | `-knownhosts` | `KNOWN_HOSTS` | next to the binary | printer + token store |
-| `-start` | `START` | `false` | start the print after upload |
-| `-spoolman` | `SPOOLMAN_URL` | — | Spoolman base url, e.g. `http://spoolman:8000`. **Empty disables bookings** — the table still records |
+| `-start` | `START` | `false` | always start the print after upload |
+| `-spoolman` | `SPOOLMAN_URL` | — | Spoolman base URL, e.g. `http://spoolman:8000`. **Empty disables bookings**; the table still records |
 | `-lowg` | `SPOOLMAN_LOW_G` | `100` | low-stock threshold in grams |
 | `-uploads` | `UPLOADS_FILE` | `uploads.yaml` next to `-knownhosts` | ledger file |
+| `-cache` | `CACHE_DIR` | `cache/` next to `-knownhosts` | G-code copies behind the upload table |
+| `-mdns` | `MDNS_NAME` | — | announce as OctoPrint via mDNS under this name (needs host networking in Docker) |
+| `-mdns-iface` | `MDNS_INTERFACES` | all LAN interfaces | interfaces for the announcement, comma separated |
 | `-nofix` | `NOFIX` | `false` | disable the built-in SMFix |
 | `-output` | `OUTPUT_DIR` | — | also write the original and fixed G-code to disk |
 | `-timeout` | `TIMEOUT` | `4s` | discovery timeout |
 | `-tool1` / `-tool2` / `-bed` | `TOOL1` / `TOOL2` / `BED` | `0` | preheat temperatures |
 | `-home` | `HOME` | `false` | home the printer |
 | `-debug` | `DEBUG` | `false` | verbose logging |
-
-Timestamps are `Europe/Berlin`; the zone data is embedded, so it works on images without
-`/usr/share/zoneinfo`.
-
-### Docker Compose
-
-```yaml
-services:
-  sm2uploader:
-    build: ./sm2uploader
-    command: ["sm2uploader", "-octoprint", "0.0.0.0:8844", "-host", "192.168.1.181",
-              "-knownhosts", "/data/hosts.yaml"]
-    environment:
-    - TZ=Europe/Berlin
-    - SPOOLMAN_URL=http://spoolman:8000
-    - SPOOLMAN_LOW_G=100
-    networks: [default, home_net]   # home_net is where spoolman lives
-    ports: ["8844:8844"]
-    volumes: ["sm2_data:/data"]     # keeps hosts.yaml and uploads.yaml
-```
-
-Put the container on the same Docker network as Spoolman, or the hostname will not resolve. The
-`/data` volume must be persistent — it holds both the token and the ledger.
+| — | `TZ` | UTC | time zone of the timestamps, e.g. `Europe/Berlin` (zone data is built in) |
 
 ## HTTP endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/` | the web GUI |
-| `POST` | `/api/files/local` | slicer upload (OctoPrint API); honours `print=true`; without it the file is only stored |
+| `POST` | `/api/files/local` | slicer upload (OctoPrint API); `print=true` starts it, without it the file is only stored |
 | `GET` | `/api/version` | OctoPrint handshake for slicers |
-| `GET` | `/log` | recent log rows, for the page's own polling |
-| `GET` | `/uploads` | the upload table, for the page's own polling |
-| `POST` | `/book` | set / book / cancel one row. **POST only**, by design |
+| `GET` | `/log`, `/uploads`, `/progress`, `/stock` | page fragments for the GUI's own polling |
+| `POST` | `/book` | set / book / cancel one row |
 | `POST` | `/row/print` | send a row's kept file to the printer and start it (*Print* / *Print again*) |
+| `POST` | `/row/upload` | send a row's kept file to the printer without starting it |
 | `POST` | `/row/spool` | move a row to another spool, rebooking its grams |
 | `POST` | `/row/delete` | remove an upload (all its rows) and its file copy |
+
+Everything that changes state is a POST, so no link and no browser prefetch can trigger it.
 
 ## Building and testing
 
 ```bash
-go test ./...                  # unit tests
-go test -race ./...            # the ledger is concurrency-sensitive
-make linux-amd64               # or: all, darwin-arm64, windows-amd64, ...
-go build -buildvcs=false .     # inside a container without git metadata
+go test -race ./...                         # unit tests; the ledger is concurrency-sensitive
+make linux-amd64                            # or: all, all-zip, darwin-arm64, windows-amd64, ...
+docker build --build-arg VERSION=dev -t sm2uploader .   # the image, multi-arch with buildx
 ```
 
-The parser tests can additionally run against complete real G-code files, which are not part of the
-repo:
+The parser tests can also run against complete real G-code files, which are not part of the repo:
 
 ```bash
 SM2_GCODE_SAMPLES=/path/to/gcode-samples go test -run FullReal ./...
 ```
+
+How the consumption block in the G-code is laid out: [docs/GCODE-FILAMENT.md](docs/GCODE-FILAMENT.md).
+
+## Releases
+
+A tag `vX.Y.Z` runs the tests and then publishes the Docker image `gottselig/sm2uploader:X.Y.Z`
+(and `:latest`) for amd64, arm64 and arm/v7, plus the binaries as a GitHub release. The release
+notes are the matching section of [CHANGELOG.md](CHANGELOG.md).
+
+## Credits and license
+
+MIT — see [LICENSE](LICENSE). Based on [macdylan/sm2uploader](https://github.com/macdylan/sm2uploader)
+and its [SMFix](https://github.com/macdylan/SMFix); not affiliated with Snapmaker.

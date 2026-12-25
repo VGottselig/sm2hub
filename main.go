@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	// Embedded zone data so the ledger's Europe/Berlin timestamps work on any
+	// Embedded zone data so TZ (the ledger's timestamps) works on any
 	// base image, including ones without /usr/share/zoneinfo.
 	_ "time/tzdata"
 

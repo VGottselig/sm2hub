@@ -99,7 +99,7 @@ func writeJobTable(b *strings.Builder, rows []UploadRow) {
 		`</tr></thead><tbody>`)
 	for _, r := range rows {
 		b.WriteString(`<tr>`)
-		b.WriteString(`<td class="nw">` + html.EscapeString(r.Time.In(berlinLoc()).Format("02 Jan 15:04")) + `</td>`)
+		b.WriteString(`<td class="nw">` + html.EscapeString(r.Time.In(localLoc()).Format("02 Jan 15:04")) + `</td>`)
 		b.WriteString(`<td class="file" title="` + html.EscapeString(r.File) + `">` + storedTagHTML(r) + html.EscapeString(r.File) + `</td>`)
 		b.WriteString(`<td class="num nw">` + html.EscapeString(humanReadableSize(r.Size)) + `</td>`)
 		if r.PrintTime != "" {
@@ -138,7 +138,7 @@ func writePrintTable(b *strings.Builder, rows []UploadRow) {
 func writeUploadRow(b *strings.Builder, r UploadRow) {
 	formID := "f-" + r.ID
 	b.WriteString(`<tr>`)
-	b.WriteString(`<td class="nw">` + html.EscapeString(r.Time.In(berlinLoc()).Format("02 Jan 15:04")) + `</td>`)
+	b.WriteString(`<td class="nw">` + html.EscapeString(r.Time.In(localLoc()).Format("02 Jan 15:04")) + `</td>`)
 	b.WriteString(`<td class="file" title="` + html.EscapeString(r.File) + `">` + storedTagHTML(r) + html.EscapeString(r.File) + `</td>`)
 
 	if r.NoFilament {

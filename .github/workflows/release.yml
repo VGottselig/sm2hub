@@ -1,0 +1,104 @@
+# Tests on every push and pull request; releases only for version tags.
+#
+#   push / pull request  -> go vet + tests (with -race), nothing is published
+#   tag vX.Y.Z           -> tests, then
+#                           - the Docker image (amd64, arm64, arm/v7) is pushed as
+#                             docker.io/<DOCKER_USER>/sm2uploader:X.Y.Z and :latest,
+#                             the Docker Hub description comes from docs/DOCKERHUB.md
+#                           - the binaries (Linux, macOS, Windows, Raspberry Pi) are attached
+#                             as zip files to a GitHub release; its notes are the section
+#                             "## X.Y.Z" of CHANGELOG.md (the tag fails without it)
+#
+# Docker Hub credentials: repository secrets DOCKER_USER and DOCKER_PAT (access token; updating
+# the description needs the permission "Read, Write, Delete").
+#
+# The version number comes from the tag (e.g. v4.0.0 -> 4.0.0).
+name: Release
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Changelog entry
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: sh scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > /dev/null
+
+  image:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Version from the tag
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PAT }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: docker.io/${{ secrets.DOCKER_USER }}/sm2uploader
+          tags: |
+            type=raw,value=${{ steps.v.outputs.version }}
+            type=raw,value=latest
+      # cross-compiled in the build stage, the final stage runs no commands: no QEMU needed
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          pull: true
+          push: true
+          build-args: VERSION=${{ steps.v.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Docker Hub description
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PAT }}
+          repository: ${{ secrets.DOCKER_USER }}/sm2uploader
+          short-description: Upload and start prints on Snapmaker printers from any slicer – web GUI, Spoolman bookings
+          readme-filepath: docs/DOCKERHUB.md
+
+  binaries:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: GITHUB_REF_NAME="${GITHUB_REF_NAME#v}" make all-zip
+      - name: Release notes
+        run: sh scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > dist/release-notes.md
+      - name: GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          body_path: dist/release-notes.md
+          files: dist/*.zip

@@ -2,13 +2,15 @@ package main
 
 // mDNS announcement as OctoPrint: programs that search the network for OctoPrint
 // (_octoprint._tcp, like OctoPrint's discovery plugin) find sm2uploader there.
-// TXT: path=/ and api version like OctoPrint, plus model=sm2uploader and version, so
-// a client can tell it apart (no API key needed).
+// TXT: path=/, api version and uuid like OctoPrint, plus model=sm2uploader and
+// version, so a client can tell it apart (no API key needed). Home Assistant's
+// OctoPrint discovery needs the uuid.
 //
 // Multicast has to reach the LAN: in Docker that means network_mode: host. The
 // announcement goes only to the LAN interfaces -- Docker bridges, veth pairs and
 // VPN tunnels are left out, otherwise clients would get container addresses.
 import (
+	"crypto/sha1"
 	"fmt"
 	"log"
 	"net"
@@ -90,7 +92,16 @@ func mdnsInterfaces(only string) ([]net.Interface, []string, error) {
 
 // mdnsTXT is the TXT record.
 func mdnsTXT() []string {
-	return []string{"path=/", "api=0.1", "model=sm2uploader", "version=" + Version}
+	return []string{"path=/", "api=0.1", "uuid=" + mdnsUUID(MDNSName), "model=sm2uploader", "version=" + Version}
+}
+
+// mdnsUUID is a stable UUID (version 5 layout) derived from the instance name, so
+// the same instance keeps its uuid across restarts.
+func mdnsUUID(name string) string {
+	h := sha1.Sum([]byte("sm2uploader/mdns/" + name))
+	h[6] = h[6]&0x0f | 0x50
+	h[8] = h[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
 
 // announceOctoPrint registers the service; the returned function withdraws it.

@@ -25,7 +25,7 @@ var bookMu sync.Mutex
 // the same state as after a cancel -- with the spool already resolved, and
 // "Print" in the row menu sends the file later.
 func RecordStored(use *GcodeUse, name string, size int64, fileID, uploadErr string) {
-	rows := buildRows(use, name, size, fileID, time.Now().In(berlinLoc()))
+	rows := buildRows(use, name, size, fileID, time.Now().In(localLoc()))
 	for _, r := range rows {
 		r.Stored, r.UploadError = true, uploadErr
 	}
@@ -36,7 +36,7 @@ func RecordStored(use *GcodeUse, name string, size int64, fileID, uploadErr stri
 // ("Upload to printer"): stored like an upload without start -- open, 0 g,
 // "Print" in the menu books these rows -- but marked as already on the printer.
 func RecordOnPrinter(use *GcodeUse, name string, size int64, fileID string) {
-	rows := buildRows(use, name, size, fileID, time.Now().In(berlinLoc()))
+	rows := buildRows(use, name, size, fileID, time.Now().In(localLoc()))
 	for _, r := range rows {
 		r.Stored, r.OnPrinter = true, true
 	}
@@ -67,7 +67,7 @@ func MarkOnPrinter(uploadID string) {
 // fileID is the cached copy of the very file that was sent ("" when no copy could
 // be kept); all rows of the upload share it, so any of them can print again.
 func RecordUpload(use *GcodeUse, name string, size int64, started bool, fileID string) {
-	recordRows(buildRows(use, name, size, fileID, time.Now().In(berlinLoc())), started, fileID)
+	recordRows(buildRows(use, name, size, fileID, time.Now().In(localLoc())), started, fileID)
 }
 
 // buildRows turns the consumption block of one upload into its ledger rows, one
@@ -260,7 +260,7 @@ func MigratePending() {
 		if reason == "" {
 			reason = e.Reason
 		}
-		rows := buildRows(use, e.File, e.Size, e.ID, e.Time.In(berlinLoc()))
+		rows := buildRows(use, e.File, e.Size, e.ID, e.Time.In(localLoc()))
 		for _, r := range rows {
 			r.Stored, r.UploadError = true, reason
 		}
@@ -360,7 +360,7 @@ func BookRow(id string, targetG int) error {
 		remaining = &v
 	}
 
-	now := time.Now().In(berlinLoc())
+	now := time.Now().In(localLoc())
 	return TheLedger.Update(id, func(r *UploadRow) {
 		r.BookedG = targetG
 		r.SpoolID = spool.ID
@@ -476,7 +476,7 @@ func ChangeSpool(id string, spoolID int) error {
 		v := int(math.Round(rem))
 		remaining = &v
 	}
-	now := time.Now().In(berlinLoc())
+	now := time.Now().In(localLoc())
 	return TheLedger.Update(id, func(r *UploadRow) {
 		r.BookedG, r.RemainingAfterG, r.BookedAt, r.Status = amount, remaining, &now, StatusBooked
 	})
