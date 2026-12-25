@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -373,13 +374,21 @@ func (hc *HTTPConnector) request(timeout ...int) *req.Request {
 
 	if hc.client == nil {
 		hc.client = req.C()
+		hc.client.SetTimeout(0) // per request, below
 		hc.client.DisableAllowGetMethodPayload()
 		if Debug {
 			hc.client.EnableDumpAllWithoutRequestBody()
 		}
 	}
 
-	req := hc.client.SetTimeout(time.Second * time.Duration(to)).R()
+	// The timeout belongs to this request: setting it on the shared client raced
+	// with the heartbeat and could cut a running upload (timeout 0 = none).
+	req := hc.client.R()
+	if to > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second*time.Duration(to))
+		time.AfterFunc(time.Second*time.Duration(to), cancel)
+		req.SetContext(ctx)
+	}
 	// for GET
 	req.SetQueryParam("token", hc.printer.Token)
 	// for POST
